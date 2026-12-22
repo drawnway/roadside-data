@@ -3,3 +3,5 @@ countries.geojson
 site/
 __pycache__/
 .DS_Store
+state.osm.pbf
+filtered.osm.pbf

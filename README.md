@@ -5,8 +5,9 @@ Speed cameras and traffic lights of the whole world, taken from
 files. The [Drawnway](https://github.com/drawnway/drawnway) navigation app reads them to warn
 of a camera ahead and to draw traffic lights on the map.
 
-No server runs here. A scheduled workflow filters the OpenStreetMap planet file and GitHub
-Pages serves the result.
+No server runs here. A scheduled workflow applies the daily changes of OpenStreetMap to the
+points kept from the last run, and GitHub Pages serves the result. The planet file is read
+once, to start.
 
 ## Files
 
@@ -16,6 +17,7 @@ Base address: `https://drawnway.github.io/roadside-data/v1/`
 |---|---|
 | `manifest.json` | The date of the data, the counts, the zoom and the list of tiles that exist |
 | `7/{x}/{y}.csv` | The points inside one Web Mercator tile at zoom 7 |
+| `state.osm.pbf` | The same points as OpenStreetMap data, which the next run starts from |
 
 A tile that is not in the manifest has no points. Each line of a tile is one point:
 
