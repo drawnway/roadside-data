@@ -1,15 +1,14 @@
 name: Build
 
-# Once a week the cameras and traffic lights are brought up to date and published. Only what
-# changed in OpenStreetMap since the last run is downloaded. The whole planet is read once, to
-# start, and again only when asked for by hand.
+# Once a week the cameras and traffic lights are brought up to date and published. A region is
+# read whole once, the first time. After that only its daily changes are downloaded.
 on:
   schedule:
     - cron: "17 3 * * 2"
   workflow_dispatch:
     inputs:
       full:
-        description: Read the whole planet again
+        description: Read every region whole again
         type: boolean
         default: false
 
@@ -24,7 +23,7 @@ jobs:
   build:
     name: Build the files
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,57 +32,49 @@ jobs:
       - name: Install osmium
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool pyosmium
 
-      # What the last run kept: the cameras and traffic lights alone, as OpenStreetMap data.
-      - name: Fetch the last state
-        id: state
+      # For each region: the points the last run kept with the changes since laid over them,
+      # or the whole region when nothing was kept. A change to a point carries the whole
+      # point, so filtering again gives what a new read of the region would.
+      - name: Bring the regions up to date
         env:
-          STATE_URL: https://drawnway.github.io/roadside-data/v1/state.osm.pbf
-          FULL: ${{ inputs.full }}
-        run: |
-          set -euo pipefail
-          if [ "$FULL" != "true" ] && curl --fail --silent --show-error --location --retry 3 --output state.osm.pbf "$STATE_URL"; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The planet file is far larger than the disk of the runner, so it is filtered as it
-      # arrives and never stored.
-      - name: Filter the planet
-        if: steps.state.outputs.found != 'true'
-        env:
-          PLANET_URL: https://planet.openstreetmap.org/pbf/planet-latest.osm.pbf
+          STATE_URL: https://drawnway.github.io/roadside-data/v1/state
+          SOURCE_URL: https://download.geofabrik.de
           AGENT: drawnway-roadside-data (https://github.com/drawnway/roadside-data)
+          FULL: ${{ inputs.full }}
+          WANTED: n/highway=speed_camera,traffic_signals
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 --user-agent "$AGENT" "$PLANET_URL" \
-            | osmium tags-filter -F pbf - n/highway=speed_camera,traffic_signals -R -o state.osm.pbf
-
-      # A change to a point carries the whole point, so the kept points with the changes laid
-      # over them, filtered again, are what a new read of the planet would give.
-      - name: Apply what changed since
-        if: steps.state.outputs.found == 'true'
-        env:
-          CHANGES_URL: https://planet.openstreetmap.org/replication/day
-        run: |
-          set -euo pipefail
-          # It ends with 1 while there is more to fetch than one call takes.
-          for _ in $(seq 1 40); do
-            status=0
-            pyosmium-up-to-date -v --server "$CHANGES_URL" --size 1000 state.osm.pbf || status=$?
-            if [ "$status" -eq 0 ]; then break; fi
-            if [ "$status" -ne 1 ]; then exit "$status"; fi
-          done
-          if [ "$status" -ne 0 ]; then echo "::error::the changes were not all applied"; exit 1; fi
-          osmium tags-filter state.osm.pbf n/highway=speed_camera,traffic_signals -R -o filtered.osm.pbf
-          mv filtered.osm.pbf state.osm.pbf
+          mkdir -p state
+          while read -r name path <&3; do
+            case "$name" in ""|"#"*) continue ;; esac
+            kept="state/$name.osm.pbf"
+            if [ "$FULL" != "true" ] && curl --fail --silent --location --retry 3 --output "$kept" "$STATE_URL/$name.osm.pbf"; then
+              # It ends with 1 while there is more to fetch than one call takes.
+              status=1
+              for _ in $(seq 1 40); do
+                status=0
+                pyosmium-up-to-date -v --server "$SOURCE_URL/$path-updates" --size 500 "$kept" || status=$?
+                if [ "$status" -ne 1 ]; then break; fi
+              done
+              if [ "$status" -ne 0 ]; then echo "::error::the changes of $name were not all applied"; exit 1; fi
+              osmium tags-filter "$kept" "$WANTED" -R -o filtered.osm.pbf --overwrite
+              mv filtered.osm.pbf "$kept"
+            else
+              rm -f "$kept"
+              echo "Reading $name whole"
+              # Filtered as it arrives, so the region is never stored.
+              curl --fail --silent --show-error --location --retry 3 --user-agent "$AGENT" "$SOURCE_URL/$path-latest.osm.pbf" \
+                | osmium tags-filter -F pbf - "$WANTED" -R -o "$kept"
+            fi
+            ls -l "$kept"
+          done 3< tools/regions.txt
 
       - name: List the points
         run: |
           set -euo pipefail
-          osmium cat state.osm.pbf -f opl -o points.opl
+          osmium merge state/*.osm.pbf -o all.osm.pbf
+          osmium cat all.osm.pbf -f opl -o points.opl
           wc -l points.opl
-          ls -l state.osm.pbf
 
       - name: Fetch the country outlines
         env:
@@ -101,7 +92,7 @@ jobs:
           python3 -I tools/build.py points.opl countries.geojson site "$(date --utc +%F)"
           python3 -I tools/check.py site
           cp site.html site/index.html
-          cp state.osm.pbf site/v1/state.osm.pbf
+          cp -R state site/v1/state
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

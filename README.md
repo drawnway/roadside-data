@@ -1,13 +1,28 @@
 # Drawnway roadside data
 
-Speed cameras and traffic lights of the whole world, taken from
-[OpenStreetMap](https://www.openstreetmap.org) once a week and published as small static
-files. The [Drawnway](https://github.com/drawnway/drawnway) navigation app reads them to warn
-of a camera ahead and to draw traffic lights on the map.
+Speed cameras and traffic lights, taken from [OpenStreetMap](https://www.openstreetmap.org)
+once a week and published as small static files. The
+[Drawnway](https://github.com/drawnway/drawnway) navigation app reads them to warn of a camera
+ahead and to draw traffic lights on the map.
 
-No server runs here. A scheduled workflow applies the daily changes of OpenStreetMap to the
-points kept from the last run, and GitHub Pages serves the result. The planet file is read
-once, to start.
+No server runs here. A scheduled workflow builds the files and GitHub Pages serves them.
+
+## What is covered
+
+Brazil, the United States, China and Spain, the countries of the languages the app speaks
+first. The list is `tools/regions.txt`. Outside them the app asks a public map service.
+
+## Help wanted: the rest of the world
+
+A region is read whole once, from its [Geofabrik](https://download.geofabrik.de) extract, and
+filtered as it arrives. After that the workflow downloads only the daily changes of the
+region, a few megabytes, and lays them over the points it kept.
+
+The first read is the cost. The four regions together are about 18 GB. The whole planet is
+about 96 GB, and reading that on free infrastructure every time a region is added is more
+than we want to ask of anyone's servers. We are looking for a lighter way to start a region
+and to keep the world. If you know one, open an issue: a source that already publishes these
+points with their OpenStreetMap ids, a smarter way to seed, a better place to keep the state.
 
 ## Files
 
@@ -17,7 +32,7 @@ Base address: `https://drawnway.github.io/roadside-data/v1/`
 |---|---|
 | `manifest.json` | The date of the data, the counts, the zoom and the list of tiles that exist |
 | `7/{x}/{y}.csv` | The points inside one Web Mercator tile at zoom 7 |
-| `state.osm.pbf` | The same points as OpenStreetMap data, which the next run starts from |
+| `state/{region}.osm.pbf` | The points of one region as OpenStreetMap data, which the next run starts from |
 
 A tile that is not in the manifest has no points. Each line of a tile is one point:
 
@@ -35,6 +50,10 @@ s,-23.52819,-46.66192,,
   follow that. Empty when unknown.
 
 The `v1` format does not change. A different format gets a new folder.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Ideas, regions and fixes to the tools are welcome.
 
 ## Something is wrong or missing
 

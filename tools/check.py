@@ -8,10 +8,9 @@ import json
 import sys
 from pathlib import Path
 
-# OpenStreetMap had about 80 000 cameras and 2 000 000 traffic lights in December 2026.
-MIN_CAMERAS = 40_000
-MIN_SIGNALS = 1_000_000
-
+# The regions built in December 2026 held several times these numbers.
+MIN_CAMERAS = 5_000
+MIN_SIGNALS = 200_000
 
 def main() -> int:
     out = Path(sys.argv[1]) / "v1"

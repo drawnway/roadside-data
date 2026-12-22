@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A camera or traffic light is wrong or missing
+    url: https://www.openstreetmap.org/fixthemap
+    about: The data comes from OpenStreetMap, where anyone can fix it for every app. The next weekly build picks it up.
+  - name: A problem in the app
+    url: https://github.com/drawnway/drawnway/issues/new/choose
+    about: How the app warns of a camera or draws the map belongs to the app's repository.
+  - name: Security vulnerability
+    url: https://github.com/drawnway/roadside-data/security/advisories/new
+    about: Report security problems privately, never in a public issue.

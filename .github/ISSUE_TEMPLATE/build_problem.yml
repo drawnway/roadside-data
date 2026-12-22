@@ -1,0 +1,17 @@
+name: A problem with the build or the files
+description: The weekly build failed, or a published file is not what the format says
+title: "bug: "
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong
+      description: The file address or the workflow run, what you got and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: Data date
+      description: The `data_date` of `v1/manifest.json` when you saw it.

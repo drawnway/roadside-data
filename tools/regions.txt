@@ -1,0 +1,6 @@
+# One region a line: a short name, then its path at download.geofabrik.de.
+# The first countries are those of the languages the app speaks.
+brazil south-america/brazil
+us north-america/us
+china asia/china
+spain europe/spain

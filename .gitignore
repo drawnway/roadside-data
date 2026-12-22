@@ -5,3 +5,5 @@ __pycache__/
 .DS_Store
 state.osm.pbf
 filtered.osm.pbf
+state/
+all.osm.pbf

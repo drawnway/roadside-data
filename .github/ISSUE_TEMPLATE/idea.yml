@@ -1,0 +1,23 @@
+name: An idea for the pipeline
+description: A lighter way to get, update or store the data, or a new region
+title: "idea: "
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would change, and what it would make better.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Source and its terms
+      description: Where the data would come from, how large the downloads are and how often, and what the source allows. A link to its terms helps.
+  - type: checkboxes
+    id: free
+    attributes:
+      label: Cost
+      options:
+        - label: It needs no paid service, hosting or key
