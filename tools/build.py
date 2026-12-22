@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Turns OpenStreetMap nodes into the small files the Drawnway app reads.
 
-Reads the OPL text that `osmium tags-filter` writes, keeps speed cameras and traffic
-lights, and writes one CSV file for each map tile that has any, plus a manifest.
+Reads the OPL text that `osmium tags-filter` writes, keeps speed cameras, traffic lights,
+speed bumps and level crossings, and writes one CSV file for each map tile that has any,
+plus a manifest.
 
     build.py POINTS.opl COUNTRIES.geojson OUT_DIR DATA_DATE
 
 A row is `kind,lat,lon,limit,country`:
-    kind     c for a speed camera, s for a traffic light
-    limit    the speed limit of a camera in km/h, empty when unknown or for a light
-    country  ISO 3166-1 alpha-2 of a camera, empty when unknown or for a light
+    kind     c for a speed camera, s for a traffic light, b for a speed bump,
+             x for a level crossing of a railway or a tram line
+    limit    the speed limit of a camera in km/h, empty when unknown or for another kind
+    country  ISO 3166-1 alpha-2 of a camera, empty when unknown or for another kind
 """
 
 import json
@@ -22,6 +24,13 @@ from urllib.parse import unquote
 ZOOM = 7
 MPH_TO_KPH = 1.609344
 MAX_LIMIT_KPH = 200
+# What is raised across the road. A chicane, a choker or an island slows a driver and
+# shakes nobody.
+BUMPS = frozenset({"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_dip", "yes"})
+CROSSINGS = frozenset({"level_crossing", "tram_level_crossing"})
+# The order of the lines of a tile. An app that reads only so many lines of a file gets
+# the cameras before the many bumps and lights.
+ORDER = "cxbs"
 
 
 def tile_of(lat: float, lon: float) -> tuple[int, int]:
@@ -67,8 +76,18 @@ def parse_opl(line: str) -> tuple[str, float, float, dict[str, str]] | None:
             lat = float(field[1:])
     if lon is None or lat is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return None
-    kind = {"speed_camera": "c", "traffic_signals": "s"}.get(tags.get("highway", ""))
+    kind = kind_of(tags)
     return (kind, lat, lon, tags) if kind else None
+
+
+def kind_of(tags: dict[str, str]) -> str | None:
+    """The letter of what a node is. A camera or a light wins over what else it is tagged as."""
+    kind = {"speed_camera": "c", "traffic_signals": "s"}.get(tags.get("highway", ""))
+    if kind:
+        return kind
+    if tags.get("railway") in CROSSINGS:
+        return "x"
+    return "b" if tags.get("traffic_calming") in BUMPS else None
 
 
 def unquote_opl(text: str) -> str:
@@ -130,7 +149,7 @@ def main() -> int:
     points_path, countries_path, out_dir, data_date = sys.argv[1:5]
     countries = Countries(Path(countries_path))
     tiles: dict[tuple[int, int], list[str]] = defaultdict(list)
-    counts = {"c": 0, "s": 0}
+    counts = dict.fromkeys(ORDER, 0)
     with open(points_path, encoding="utf-8") as points:
         for line in points:
             node = parse_opl(line)
@@ -145,19 +164,25 @@ def main() -> int:
     for (x, y), rows in tiles.items():
         folder = out / str(ZOOM) / str(x)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{y}.csv").write_text("\n".join(sorted(rows)) + "\n", encoding="utf-8")
+        rows.sort(key=lambda row: (ORDER.index(row[0]), row))
+        (folder / f"{y}.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
     manifest = {
         "version": 1,
         "zoom": ZOOM,
         "data_date": data_date,
         "cameras": counts["c"],
         "signals": counts["s"],
+        "bumps": counts["b"],
+        "crossings": counts["x"],
         "tiles": sorted(f"{x}/{y}" for x, y in tiles),
         "attribution": "© OpenStreetMap contributors",
         "license": "ODbL-1.0",
     }
     (out / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
-    print(f"{counts['c']} cameras, {counts['s']} traffic lights, {len(tiles)} tiles")
+    print(
+        f"{counts['c']} cameras, {counts['s']} traffic lights, {counts['b']} speed bumps, "
+        f"{counts['x']} level crossings, {len(tiles)} tiles"
+    )
     return 0
 
 

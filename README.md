@@ -39,17 +39,22 @@ A tile that is not in the manifest has no points. Each line of a tile is one poi
 ```
 kind,lat,lon,limit,country
 c,-23.55630,-46.71765,90,BR
+x,-23.53120,-46.65480,,
+b,-23.56150,-46.65600,,
 s,-23.52819,-46.66192,,
 ```
 
 - `kind`: `c` is a speed camera (`highway=speed_camera`), `s` a traffic light
-  (`highway=traffic_signals`).
+  (`highway=traffic_signals`), `b` a speed bump (`traffic_calming` of a kind that is raised
+  across the road), `x` a level crossing of a railway or a tram line (`railway=level_crossing`
+  or `tram_level_crossing`). Cameras come first in a file, then crossings, bumps and lights.
+  Skip a line of a kind you do not know: new kinds are added this way.
 - `limit`: the speed limit of a camera in km/h, from `maxspeed`. Empty when unknown.
 - `country`: ISO 3166-1 alpha-2 of a camera, from [Natural Earth](https://www.naturalearthdata.com)
   outlines. Some countries forbid warning drivers of cameras, and an app needs the country to
   follow that. Empty when unknown.
 
-The `v1` format does not change. A different format gets a new folder.
+The `v1` format only gains kinds. A different format gets a new folder.
 
 ## Contributing
 
@@ -63,7 +68,8 @@ the next weekly build picks it up for every app.
 ## Build it yourself
 
 ```sh
-osmium tags-filter region.osm.pbf n/highway=speed_camera,traffic_signals -R -f opl -o points.opl
+osmium tags-filter region.osm.pbf n/highway=speed_camera,traffic_signals n/traffic_calming \
+  n/railway=level_crossing,tram_level_crossing -R -f opl -o points.opl
 python3 tools/build.py points.opl countries.geojson site 2026-12-22
 ```
 
