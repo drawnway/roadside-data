@@ -37,14 +37,18 @@ jobs:
       # point, so filtering again gives what a new read of the region would.
       - name: Bring the regions up to date
         env:
-          STATE_URL: https://drawnway.github.io/roadside-data/v1/state
+          # The folder is named again when WANTED changes: what was kept under the old name
+          # holds none of the new points, so the first run reads each region whole.
+          STATE_URL: https://drawnway.github.io/roadside-data/v1/state-2
           SOURCE_URL: https://download.geofabrik.de
           AGENT: drawnway-roadside-data (https://github.com/drawnway/roadside-data)
           FULL: ${{ inputs.full }}
-          WANTED: n/highway=speed_camera,traffic_signals
+          WANTED: n/highway=speed_camera,traffic_signals n/traffic_calming n/railway=level_crossing,tram_level_crossing
         run: |
           set -euo pipefail
           mkdir -p state
+          # One expression an argument.
+          read -r -a wanted <<< "$WANTED"
           while read -r name path <&3; do
             case "$name" in ""|"#"*) continue ;; esac
             kept="state/$name.osm.pbf"
@@ -57,14 +61,14 @@ jobs:
                 if [ "$status" -ne 1 ]; then break; fi
               done
               if [ "$status" -ne 0 ]; then echo "::error::the changes of $name were not all applied"; exit 1; fi
-              osmium tags-filter "$kept" "$WANTED" -R -o filtered.osm.pbf --overwrite
+              osmium tags-filter "$kept" "${wanted[@]}" -R -o filtered.osm.pbf --overwrite
               mv filtered.osm.pbf "$kept"
             else
               rm -f "$kept"
               echo "Reading $name whole"
               # Filtered as it arrives, so the region is never stored.
               curl --fail --silent --show-error --location --retry 3 --user-agent "$AGENT" "$SOURCE_URL/$path-latest.osm.pbf" \
-                | osmium tags-filter -F pbf - "$WANTED" -R -o "$kept"
+                | osmium tags-filter -F pbf - "${wanted[@]}" -R -o "$kept"
             fi
             ls -l "$kept"
           done 3< tools/regions.txt
@@ -92,7 +96,7 @@ jobs:
           python3 -I tools/build.py points.opl countries.geojson site "$(date --utc +%F)"
           python3 -I tools/check.py site
           cp site.html site/index.html
-          cp -R state site/v1/state
+          cp -R state site/v1/state-2
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
