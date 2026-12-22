@@ -1,0 +1,75 @@
+name: Build
+
+# Once a week the cameras and traffic lights are read again from OpenStreetMap and published.
+on:
+  schedule:
+    - cron: "17 3 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install osmium
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool
+
+      # The planet file is far larger than the disk of the runner, so it is filtered as it
+      # arrives and never stored.
+      - name: Filter the planet
+        env:
+          PLANET_URL: https://planet.openstreetmap.org/pbf/planet-latest.osm.pbf
+          AGENT: drawnway-roadside-data (https://github.com/drawnway/roadside-data)
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --user-agent "$AGENT" "$PLANET_URL" \
+            | osmium tags-filter -F pbf - n/highway=speed_camera,traffic_signals -R -f opl -o points.opl
+          wc -l points.opl
+
+      - name: Fetch the country outlines
+        env:
+          OUTLINES_URL: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson
+          OUTLINES_SHA256: ${{ vars.OUTLINES_SHA256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --output countries.geojson "$OUTLINES_URL"
+          sha256sum countries.geojson
+          if [ -n "$OUTLINES_SHA256" ]; then echo "$OUTLINES_SHA256  countries.geojson" | sha256sum --check; fi
+
+      - name: Write the tiles
+        run: |
+          set -euo pipefail
+          python3 -I tools/build.py points.opl countries.geojson site "$(date --utc +%F)"
+          python3 -I tools/check.py site
+          cp site.html site/index.html
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
