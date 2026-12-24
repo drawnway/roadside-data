@@ -1,0 +1,9 @@
+[
+  {
+    "id": "br-sp",
+    "country": "BR",
+    "name": "São Paulo",
+    "boundary": "BR-SP",
+    "source": "https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf"
+  }
+]
