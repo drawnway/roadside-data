@@ -83,12 +83,12 @@ jobs:
       - name: Fetch the country outlines
         env:
           OUTLINES_URL: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson
-          OUTLINES_SHA256: ${{ vars.OUTLINES_SHA256 }}
+          # A tag can be moved, so the file itself is what is pinned.
+          OUTLINES_SHA256: 239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --location --retry 3 --output countries.geojson "$OUTLINES_URL"
-          sha256sum countries.geojson
-          if [ -n "$OUTLINES_SHA256" ]; then echo "$OUTLINES_SHA256  countries.geojson" | sha256sum --check; fi
+          echo "$OUTLINES_SHA256  countries.geojson" | sha256sum --check --strict
 
       - name: Write the tiles
         run: |

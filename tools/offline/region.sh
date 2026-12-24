@@ -22,15 +22,24 @@ source_url="$(jq --raw-output .source <<< "$region")"
 boundary="$(jq --raw-output .boundary <<< "$region")"
 country="$(jq --raw-output .country <<< "$region")"
 
-VALHALLA="ghcr.io/valhalla/valhalla:3.9.2"
+# What the build runs or reads is pinned to its content. To move to a newer one, change the
+# address and the hash together.
+VALHALLA="ghcr.io/valhalla/valhalla:3.9.2@sha256:1c68a8c0f870a018b3b04dddee4b21ef2f41d24bbda68fa7b48e2bee053d5eef"
 PLANETILER_URL="https://github.com/onthegomap/planetiler/releases/download/v0.11.2/planetiler.jar"
-SPEEDS_URL="https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/master/default_speeds.json"
+PLANETILER_SHA256="ef972d7ce4688c182fe05399dbebc877cb23ea38467f91454f61c9d95fb32248"
+SPEEDS_URL="https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/c9c6872d5ec656f5d290944b44eb1a103ed539fa/default_speeds.json"
+SPEEDS_SHA256="9953f78c2407b8d2e3701fce6cc93c6a91b207a365a5d2f5564a6d1c231e5ba7"
 AGENT="drawnway-roadside-data (https://github.com/drawnway/roadside-data)"
 
 fetch() {
   if [[ -s "$2" ]]; then return; fi
   curl --fail --silent --show-error --location --retry 3 --user-agent "$AGENT" --output "$2.part" "$1"
   mv "$2.part" "$2"
+}
+
+# Checked on every run, as a file kept from an earlier one is used again.
+pinned() {
+  printf '%s  %s\n' "$1" "$2" | shasum -a 256 --check
 }
 
 engine() {
@@ -40,9 +49,9 @@ engine() {
 echo "== data"
 fetch "$source_url" "$work/source.osm.pbf"
 fetch "$PLANETILER_URL" "$shared/planetiler.jar"
-fetch "$PLANETILER_URL.sha256" "$shared/planetiler.sha256"
-printf '%s  %s\n' "$(cut -d ' ' -f 1 "$shared/planetiler.sha256")" "$shared/planetiler.jar" | shasum -a 256 --check
+pinned "$PLANETILER_SHA256" "$shared/planetiler.jar"
 fetch "$SPEEDS_URL" "$shared/default_speeds.json"
+pinned "$SPEEDS_SHA256" "$shared/default_speeds.json"
 cd "$work"
 osmium tags-filter source.osm.pbf "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
 osmium export boundary.osm.pbf --geometry-types=polygon -o boundary.geojson --overwrite
