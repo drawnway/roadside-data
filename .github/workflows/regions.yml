@@ -52,12 +52,19 @@ jobs:
             --jq '[.[] | select(.tagName | startswith("sources-"))] | max_by(.publishedAt).tagName')"
           gh release download "$newest" --dir source --pattern '*.osm.pbf'
           for file in source/*.osm.pbf; do
-            # It ends with 1 while there is more to fetch than one call takes.
+            # It ends with 1 while there is more to fetch than one call takes. With anything else
+            # the server was not reached, which has passed by itself a minute later.
             status=1
+            failures=0
             for _ in $(seq 1 40); do
               status=0
               pyosmium-up-to-date --size 500 "$file" || status=$?
-              if [ "$status" -ne 1 ]; then break; fi
+              if [ "$status" -eq 0 ]; then break; fi
+              if [ "$status" -ne 1 ]; then
+                failures=$((failures + 1))
+                if [ "$failures" -gt 3 ]; then break; fi
+                sleep 60
+              fi
             done
             if [ "$status" -ne 0 ]; then echo "::error::the changes of $file were not all applied"; exit 1; fi
           done
