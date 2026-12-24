@@ -3,9 +3,9 @@
 #
 #   region.sh <region id> <work folder>
 #
-# Needs osmium, jq, Java 25, Python 3.11 and Docker. The work folder keeps what was downloaded,
-# so running it again only builds. Delete source.osm.pbf in it to start from newer data. São
-# Paulo takes about ten minutes, 8 GB of disk and 4 GB of memory.
+# Needs osmium, jq, Java 25, Python 3.11 and Docker. The extract the region is cut from has to be
+# in <work folder>/source: `gh release download` brings it from the newest sources release of
+# this repository. São Paulo takes about ten minutes, 5 GB of disk and 4 GB of memory.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +18,7 @@ shared="$root/shared"
 pack="$work/pack"
 
 region="$(jq --exit-status --arg id "$id" '.[] | select(.id == $id)' "$here/regions.json")"
-source_url="$(jq --raw-output .source <<< "$region")"
+source="$root/source/$(jq --raw-output .source <<< "$region").osm.pbf"
 boundary="$(jq --raw-output .boundary <<< "$region")"
 country="$(jq --raw-output .country <<< "$region")"
 
@@ -43,23 +43,27 @@ pinned() {
 }
 
 engine() {
-  docker run --rm --volume "$work:/work" --volume "$shared:/shared:ro" "$VALHALLA" "$@"
+  # As who runs this, or the files it writes could not be written again.
+  docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /work --volume "$work:/work" --volume "$shared:/shared:ro" "$VALHALLA" "$@"
 }
 
 echo "== data"
-fetch "$source_url" "$work/source.osm.pbf"
+if [[ ! -s "$source" ]]; then
+  echo "$source is missing" >&2
+  exit 1
+fi
 fetch "$PLANETILER_URL" "$shared/planetiler.jar"
 pinned "$PLANETILER_SHA256" "$shared/planetiler.jar"
 fetch "$SPEEDS_URL" "$shared/default_speeds.json"
 pinned "$SPEEDS_SHA256" "$shared/default_speeds.json"
 cd "$work"
-osmium tags-filter source.osm.pbf "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
+osmium tags-filter "$source" "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
 osmium export boundary.osm.pbf --geometry-types=polygon -o boundary.geojson --overwrite
-osmium tags-filter --omit-referenced source.osm.pbf "r/ISO3166-1=$country" -o country-tags.osm --overwrite
+osmium tags-filter --omit-referenced "$source" "r/ISO3166-1=$country" -o country-tags.osm --overwrite
 python3 -I "$here/outline.py" boundary.geojson "$id" country-tags.osm region.poly "$pack/outline.json" country.osm
 # The country and the region, both whole: cut with the roads, neither would keep its shape.
 osmium merge country.osm boundary.osm.pbf -o admins.osm.pbf --overwrite
-osmium extract --polygon region.poly source.osm.pbf -o region.osm.pbf --overwrite
+osmium extract --polygon region.poly "$source" -o region.osm.pbf --overwrite
 osmium fileinfo --extended --get data.timestamp.last region.osm.pbf | cut -c 1-10 > "$pack/made.txt"
 
 echo "== roads"

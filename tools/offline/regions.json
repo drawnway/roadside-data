@@ -1,9 +1,29 @@
 [
-  {
-    "id": "br-sp",
-    "country": "BR",
-    "name": "São Paulo",
-    "boundary": "BR-SP",
-    "source": "https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf"
-  }
+  {"id": "br-ac", "country": "BR", "name": "Acre", "boundary": "BR-AC", "source": "norte"},
+  {"id": "br-al", "country": "BR", "name": "Alagoas", "boundary": "BR-AL", "source": "nordeste"},
+  {"id": "br-am", "country": "BR", "name": "Amazonas", "boundary": "BR-AM", "source": "norte"},
+  {"id": "br-ap", "country": "BR", "name": "Amapá", "boundary": "BR-AP", "source": "norte"},
+  {"id": "br-ba", "country": "BR", "name": "Bahia", "boundary": "BR-BA", "source": "nordeste"},
+  {"id": "br-ce", "country": "BR", "name": "Ceará", "boundary": "BR-CE", "source": "nordeste"},
+  {"id": "br-df", "country": "BR", "name": "Distrito Federal", "boundary": "BR-DF", "source": "centro-oeste"},
+  {"id": "br-es", "country": "BR", "name": "Espírito Santo", "boundary": "BR-ES", "source": "sudeste"},
+  {"id": "br-go", "country": "BR", "name": "Goiás", "boundary": "BR-GO", "source": "centro-oeste"},
+  {"id": "br-ma", "country": "BR", "name": "Maranhão", "boundary": "BR-MA", "source": "nordeste"},
+  {"id": "br-mg", "country": "BR", "name": "Minas Gerais", "boundary": "BR-MG", "source": "sudeste"},
+  {"id": "br-ms", "country": "BR", "name": "Mato Grosso do Sul", "boundary": "BR-MS", "source": "centro-oeste"},
+  {"id": "br-mt", "country": "BR", "name": "Mato Grosso", "boundary": "BR-MT", "source": "centro-oeste"},
+  {"id": "br-pa", "country": "BR", "name": "Pará", "boundary": "BR-PA", "source": "norte"},
+  {"id": "br-pb", "country": "BR", "name": "Paraíba", "boundary": "BR-PB", "source": "nordeste"},
+  {"id": "br-pe", "country": "BR", "name": "Pernambuco", "boundary": "BR-PE", "source": "nordeste"},
+  {"id": "br-pi", "country": "BR", "name": "Piauí", "boundary": "BR-PI", "source": "nordeste"},
+  {"id": "br-pr", "country": "BR", "name": "Paraná", "boundary": "BR-PR", "source": "sul"},
+  {"id": "br-rj", "country": "BR", "name": "Rio de Janeiro", "boundary": "BR-RJ", "source": "sudeste"},
+  {"id": "br-rn", "country": "BR", "name": "Rio Grande do Norte", "boundary": "BR-RN", "source": "nordeste"},
+  {"id": "br-ro", "country": "BR", "name": "Rondônia", "boundary": "BR-RO", "source": "norte"},
+  {"id": "br-rr", "country": "BR", "name": "Roraima", "boundary": "BR-RR", "source": "norte"},
+  {"id": "br-rs", "country": "BR", "name": "Rio Grande do Sul", "boundary": "BR-RS", "source": "sul"},
+  {"id": "br-sc", "country": "BR", "name": "Santa Catarina", "boundary": "BR-SC", "source": "sul"},
+  {"id": "br-se", "country": "BR", "name": "Sergipe", "boundary": "BR-SE", "source": "nordeste"},
+  {"id": "br-sp", "country": "BR", "name": "São Paulo", "boundary": "BR-SP", "source": "sudeste"},
+  {"id": "br-to", "country": "BR", "name": "Tocantins", "boundary": "BR-TO", "source": "norte"}
 ]
