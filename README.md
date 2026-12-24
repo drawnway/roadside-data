@@ -114,5 +114,5 @@ The data is © OpenStreetMap contributors and is made available under the
 from it must keep that credit and that license. The map of a region also follows the
 [OpenMapTiles](https://openmaptiles.org) schema, whose design is under CC-BY: a map drawn from
 it credits "© OpenMapTiles © OpenStreetMap contributors". Default speeds come from
-[OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema), under the MIT license. Country outlines are from Natural Earth, in
-the public domain. The code in this repository is under the Apache License 2.0.
+[OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema), under the MIT license.
+Country outlines are from Natural Earth, in the public domain. The code in this repository is under the Apache License 2.0.

@@ -10,15 +10,17 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 id="${1:?which region}"
-mkdir -p "${2:?which folder}/$id" "$2/shared" "$2/packs/$id"
+mkdir -p "${2:?which folder}/$id/pack" "$2/shared" "$2/packs"
 root="$(cd "$2" && pwd)"
 work="$root/$id"
 shared="$root/shared"
-pack="$root/packs/$id"
+# Made apart and put in place whole: a build that fails leaves the last good pack as it was.
+pack="$work/pack"
 
 region="$(jq --exit-status --arg id "$id" '.[] | select(.id == $id)' "$here/regions.json")"
 source_url="$(jq --raw-output .source <<< "$region")"
 boundary="$(jq --raw-output .boundary <<< "$region")"
+country="$(jq --raw-output .country <<< "$region")"
 
 VALHALLA="ghcr.io/valhalla/valhalla:3.9.2"
 PLANETILER_URL="https://github.com/onthegomap/planetiler/releases/download/v0.11.2/planetiler.jar"
@@ -44,7 +46,10 @@ fetch "$SPEEDS_URL" "$shared/default_speeds.json"
 cd "$work"
 osmium tags-filter source.osm.pbf "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
 osmium export boundary.osm.pbf --geometry-types=polygon -o boundary.geojson --overwrite
-python3 -I "$here/outline.py" boundary.geojson "$id" region.poly "$pack/outline.json"
+osmium tags-filter --omit-referenced source.osm.pbf "r/ISO3166-1=$country" -o country-tags.osm --overwrite
+python3 -I "$here/outline.py" boundary.geojson "$id" country-tags.osm region.poly "$pack/outline.json" country.osm
+# The country and the region, both whole: cut with the roads, neither would keep its shape.
+osmium merge country.osm boundary.osm.pbf -o admins.osm.pbf --overwrite
 osmium extract --polygon region.poly source.osm.pbf -o region.osm.pbf --overwrite
 osmium fileinfo --extended --get data.timestamp.last region.osm.pbf | cut -c 1-10 > "$pack/made.txt"
 
@@ -52,7 +57,12 @@ echo "== roads"
 mkdir -p tiles
 engine valhalla_build_config --mjolnir-tile-dir /work/tiles --mjolnir-tile-extract /work/roads.tar \
   --mjolnir-admin /work/admins.sqlite --mjolnir-default-speeds-config /shared/default_speeds.json > config.json
-engine valhalla_build_admins --config /work/config.json /work/region.osm.pbf
+engine valhalla_build_admins --config /work/config.json /work/admins.osm.pbf > admins.log 2>&1
+known="$(python3 -I -c 'import sqlite3, sys; print(*(row[0] for row in sqlite3.connect(sys.argv[1]).execute("SELECT iso_code FROM admins ORDER BY admin_level")), sep="-")' admins.sqlite)"
+if [[ "$known" != "$boundary" ]]; then
+  echo "The router was told the region is in '$known', not in $boundary" >&2
+  exit 1
+fi
 engine valhalla_build_tiles --config /work/config.json /work/region.osm.pbf > tiles.log 2>&1
 engine valhalla_build_extract --config /work/config.json --overwrite
 gzip -9 --no-name --stdout roads.tar > "$pack/roads.tar.gz"
@@ -76,4 +86,6 @@ osmium export towns8.osm.pbf --geometry-types=polygon -f geojsonseq -x print_rec
 python3 -I "$here/places.py" names.jsonl towns.jsonl places.db
 gzip -9 --no-name --stdout places.db > "$pack/places.db.gz"
 
-ls -l "$pack"
+rm -rf "$root/packs/$id"
+mv "$pack" "$root/packs/$id"
+ls -l "$root/packs/$id"

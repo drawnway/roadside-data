@@ -1,19 +1,27 @@
-"""Reads the boundary of a region as osmium exports it and writes it in two shapes.
+"""Reads the boundary of a region as osmium exports it and writes it in three shapes.
 
-    outline.py <boundary.geojson> <region id> <region.poly> <outline.json>
+    outline.py <boundary.geojson> <region id> <tags.osm> <region.poly> <outline.json> <country.osm>
 
 The first keeps every corner, to cut the map. The second is for the list the app reads: a few
-hundred corners, near enough to say which region a place is in. Standard library only.
+hundred corners, near enough to say which region a place is in. The third stands for the country:
+its own boundary is never whole in the data of one region, and without it the router knows
+neither its rules nor its usual speeds. A box around the region does, since no road is outside it.
+Its tags are the real ones, from <tags.osm>, as the router goes by its name as well as its code.
+Standard library only.
 """
 
 import json
 import pathlib
 import sys
+import xml.etree.ElementTree as ElementTree
+from xml.sax.saxutils import quoteattr
 
 # How far a corner left out may be from the line drawn without it, in degrees: about 200 m.
 TOLERANCE = 0.002
 # An island smaller than this across, in degrees, is left out of the list: about 2 km.
 SMALLEST = 0.02
+# How far the box of the country goes past the region, in degrees.
+MARGIN = 0.5
 
 
 def simplified(ring):
@@ -37,7 +45,9 @@ def simplified(ring):
         if at is not None and worst > TOLERANCE:
             keep.add(at)
             stack += [(first, at), (at, last)]
-    return [[round(x, 5), round(y, 5)] for x, y in (ring[i] for i in sorted(keep))]
+    # A narrow island may keep too few corners to have an area. It stays as it was.
+    kept = sorted(keep) if len(keep) > 3 else range(len(ring))
+    return [[round(x, 5), round(y, 5)] for x, y in (ring[i] for i in kept)]
 
 
 def across(ring):
@@ -45,7 +55,32 @@ def across(ring):
     return max(max(lons) - min(lons), max(lats) - min(lats))
 
 
-def main(source, name, poly, short):
+def country_box(outers, tags):
+    lons, lats = zip(*(corner for ring in outers for corner in ring), strict=True)
+    west, east, south, north = min(lons) - MARGIN, max(lons) + MARGIN, min(lats) - MARGIN, max(lats) + MARGIN
+    corners = [(west, south), (east, south), (east, north), (west, north)]
+    return "\n".join(
+        [
+            '<osm version="0.6">',
+            *(f'<node id="{i}" version="1" lat="{y:.6f}" lon="{x:.6f}"/>' for i, (x, y) in enumerate(corners, 1)),
+            '<way id="1" version="1">' + "".join(f'<nd ref="{i}"/>' for i in (1, 2, 3, 4, 1)) + "</way>",
+            '<relation id="1" version="1"><member type="way" ref="1" role="outer"/>',
+            *(f"<tag k={quoteattr(key)} v={quoteattr(value)}/>" for key, value in tags.items()),
+            "</relation></osm>",
+            "",
+        ]
+    )
+
+
+def country_tags(source):
+    for relation in ElementTree.parse(source).getroot().iter("relation"):
+        tags = {tag.get("k"): tag.get("v") for tag in relation.iter("tag")}
+        if tags.get("boundary") == "administrative" and tags.get("admin_level") == "2":
+            return tags
+    raise SystemExit("the country is not in the data")
+
+
+def main(source, name, tags, poly, short, country):
     outers = []
     for feature in json.loads(pathlib.Path(source).read_text(encoding="utf-8"))["features"]:
         geometry = feature["geometry"]
@@ -59,10 +94,11 @@ def main(source, name, poly, short):
     pathlib.Path(poly).write_text("\n".join([*lines, "END", ""]), encoding="utf-8")
     outline = [simplified(ring) for ring in outers if across(ring) >= SMALLEST]
     pathlib.Path(short).write_text(json.dumps(outline, separators=(",", ":")), encoding="utf-8")
+    pathlib.Path(country).write_text(country_box(outers, country_tags(tags)), encoding="utf-8")
     print(f"{len(outers)} areas, {len(outline)} listed, {sum(map(len, outline))} corners")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
+    if len(sys.argv) != 7:
         raise SystemExit(__doc__)
     main(*sys.argv[1:])

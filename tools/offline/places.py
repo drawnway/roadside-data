@@ -67,7 +67,7 @@ def inside(rings, x, y):
 
 
 class Municipalities:
-    """Which municipality a point is in. Cells wholly inside one are answered at once."""
+    """Which municipality a point is in. Cells no boundary comes near are answered at once."""
 
     def __init__(self, path):
         self.shapes = []
@@ -91,20 +91,24 @@ class Municipalities:
         for number, (_, rings) in enumerate(self.shapes):
             for ring in rings:
                 for (ax, ay), (bx, by) in zip(ring, ring[1:]):
-                    steps = 1 + int(max(abs(bx - ax), abs(by - ay)) / (CELL / 8))
-                    for step in range(steps + 1):
-                        x, y = ax + (bx - ax) * step / steps, ay + (by - ay) * step / steps
-                        crossed[math.floor(x / CELL), math.floor(y / CELL)].add(number)
+                    # Every cell the box of the edge touches: more than it crosses, and never fewer.
+                    for column in range(math.floor(min(ax, bx) / CELL), math.floor(max(ax, bx) / CELL) + 1):
+                        for row in range(math.floor(min(ay, by) / CELL), math.floor(max(ay, by) / CELL) + 1):
+                            crossed[column, row].add(number)
+        self.whole = {}
         for cell, numbers in self.cells.items():
-            if len(numbers) > 1 or crossed[cell]:
-                sure = [n for n in numbers if n not in crossed[cell]]
-                x, y = (cell[0] + 0.5) * CELL, (cell[1] + 0.5) * CELL
-                self.cells[cell] = [n for n in sure if inside(self.shapes[n][1], x, y)] + sorted(crossed[cell])
+            x, y = (cell[0] + 0.5) * CELL, (cell[1] + 0.5) * CELL
+            # A shape whose boundary comes nowhere near a cell has all of it or none.
+            around = [n for n in numbers if n not in crossed[cell] and inside(self.shapes[n][1], x, y)]
+            if around and not crossed[cell]:
+                self.whole[cell] = self.shapes[around[0]][0]
+            self.cells[cell] = around + sorted(crossed[cell])
 
     def at(self, x, y):
-        numbers = self.cells.get((math.floor(x / CELL), math.floor(y / CELL)), [])
-        if len(numbers) == 1:
-            return self.shapes[numbers[0]][0]
+        cell = math.floor(x / CELL), math.floor(y / CELL)
+        if cell in self.whole:
+            return self.whole[cell]
+        numbers = self.cells.get(cell, [])
         return next((self.shapes[n][0] for n in numbers if inside(self.shapes[n][1], x, y)), "")
 
 
