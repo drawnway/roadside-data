@@ -1,0 +1,238 @@
+"""Writes the places of a region as a small SQLite file the app searches with no network.
+
+    places.py <names.jsonl> <municipalities.jsonl> <places.db>
+
+Both inputs are what `osmium export -f geojsonseq` gives. Only the standard library is used.
+"""
+
+import collections
+import json
+import math
+import pathlib
+import re
+import sqlite3
+import sys
+import unicodedata
+
+FORMAT = 1
+# Coordinates are kept as whole numbers of 0.00001 degree, about a meter.
+SCALE = 100_000
+# Stretches of a street of one name this near each other are one street, in degrees.
+JOIN = 0.01
+# A neighborhood is named by its middle, so it is looked for around a place, in degrees.
+AROUND = 0.03
+# The grid that says which municipality a place is in, in degrees.
+CELL = 0.05
+
+ROADS = {
+    "motorway": 4, "trunk": 4, "primary": 4, "secondary": 4, "tertiary": 5,
+    "unclassified": 6, "residential": 6, "living_street": 6, "pedestrian": 6, "road": 6, "service": 7,
+}
+TOWNS = {"city": 0, "town": 1, "village": 2, "suburb": 2, "neighbourhood": 3, "quarter": 3, "hamlet": 3}
+KINDS = ("amenity", "shop", "tourism", "leisure", "railway", "aeroway", "office", "historic")
+FIRST = {"aerodrome": 1, "terminal": 2, "station": 2, "hospital": 3, "university": 3, "mall": 3, "attraction": 3, "museum": 3, "park": 3}
+
+
+def folded(text):
+    """Small letters with no accents, and each Chinese or Japanese sign a word of its own."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn").lower()
+    plain = re.sub(r"([\u3040-\u30ff\u3400-\u9fff])", r" \1 ", plain)
+    return " ".join(re.findall(r"\w+", plain))
+
+
+def points(geometry):
+    kind, at = geometry["type"], geometry["coordinates"]
+    if kind == "Point":
+        return [at]
+    if kind == "LineString":
+        return at
+    if kind == "MultiPolygon":
+        return max((polygon[0] for polygon in at), key=len)
+    return at[0] if kind == "Polygon" else []
+
+
+def middle(line, closed):
+    if not closed:
+        return line[len(line) // 2]
+    return [sum(p[0] for p in line) / len(line), sum(p[1] for p in line) / len(line)]
+
+
+def inside(rings, x, y):
+    odd = False
+    for ring in rings:
+        for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+            if (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay):
+                odd = not odd
+    return odd
+
+
+class Municipalities:
+    """Which municipality a point is in. Cells wholly inside one are answered at once."""
+
+    def __init__(self, path):
+        self.shapes = []
+        self.cells = collections.defaultdict(list)
+        for line in open(path, encoding="utf-8"):
+            feature = json.loads(line)
+            name = feature["properties"].get("name")
+            if feature["properties"].get("admin_level") != "8" or not name:
+                continue
+            geometry = feature["geometry"]
+            polygons = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
+            rings = [ring for polygon in polygons for ring in polygon]
+            number = len(self.shapes)
+            self.shapes.append((name, rings))
+            xs = [p[0] for ring in rings for p in ring]
+            ys = [p[1] for ring in rings for p in ring]
+            for column in range(math.floor(min(xs) / CELL), math.floor(max(xs) / CELL) + 1):
+                for row in range(math.floor(min(ys) / CELL), math.floor(max(ys) / CELL) + 1):
+                    self.cells[column, row].append(number)
+        crossed = collections.defaultdict(set)
+        for number, (_, rings) in enumerate(self.shapes):
+            for ring in rings:
+                for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+                    steps = 1 + int(max(abs(bx - ax), abs(by - ay)) / (CELL / 8))
+                    for step in range(steps + 1):
+                        x, y = ax + (bx - ax) * step / steps, ay + (by - ay) * step / steps
+                        crossed[math.floor(x / CELL), math.floor(y / CELL)].add(number)
+        for cell, numbers in self.cells.items():
+            if len(numbers) > 1 or crossed[cell]:
+                sure = [n for n in numbers if n not in crossed[cell]]
+                x, y = (cell[0] + 0.5) * CELL, (cell[1] + 0.5) * CELL
+                self.cells[cell] = [n for n in sure if inside(self.shapes[n][1], x, y)] + sorted(crossed[cell])
+
+    def at(self, x, y):
+        numbers = self.cells.get((math.floor(x / CELL), math.floor(y / CELL)), [])
+        if len(numbers) == 1:
+            return self.shapes[numbers[0]][0]
+        return next((self.shapes[n][0] for n in numbers if inside(self.shapes[n][1], x, y)), "")
+
+
+class Neighborhoods:
+    def __init__(self):
+        self.cells = collections.defaultdict(list)
+
+    def add(self, name, x, y):
+        self.cells[math.floor(x / AROUND), math.floor(y / AROUND)].append((name, x, y))
+
+    def at(self, x, y):
+        column, row = math.floor(x / AROUND), math.floor(y / AROUND)
+        near = (
+            (math.hypot(px - x, py - y), name)
+            for c in range(column - 1, column + 2) for r in range(row - 1, row + 2)
+            for name, px, py in self.cells.get((c, r), ())
+        )
+        away, name = min(near, default=(1, ""))
+        return name if away < AROUND else ""
+
+
+def clusters(stretches):
+    """Groups the stretches of one name that are next to each other."""
+    left = list(stretches)
+    while left:
+        group = [left.pop()]
+        cells = {cell for cell in group[0][3]}
+        grew = True
+        while grew:
+            grew = False
+            for stretch in left[:]:
+                if any((c + a, r + b) in cells for c, r in stretch[3] for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                    left.remove(stretch)
+                    group.append(stretch)
+                    cells |= stretch[3]
+                    grew = True
+        yield group
+
+
+def main(names, municipalities, target):
+    cities = Municipalities(municipalities)
+    hoods = Neighborhoods()
+    streets = collections.defaultdict(list)
+    spots, houses = [], []
+    for line in open(names, encoding="utf-8"):
+        feature = json.loads(line)
+        tags = feature["properties"]
+        name = tags.get("name", "").strip()
+        shape = points(feature["geometry"])
+        if not shape or not (name or "addr:housenumber" in tags):
+            continue
+        # An area comes twice, as its outline and as its surface: the surface is the one kept.
+        closed = feature["geometry"]["type"] in ("Polygon", "MultiPolygon")
+        x, y = middle(shape, closed)
+        if tags.get("addr:street") and tags.get("addr:housenumber"):
+            houses.append((tags["addr:street"], tags["addr:housenumber"], x, y))
+        if not name:
+            continue
+        if tags.get("highway") in ROADS and feature["geometry"]["type"] == "LineString":
+            cells = {(math.floor(px / JOIN), math.floor(py / JOIN)) for px, py in shape}
+            streets[name, cities.at(x, y)].append((ROADS[tags["highway"]], len(shape), (x, y), cells))
+        elif tags.get("place") in TOWNS and feature["geometry"]["type"] == "Point":
+            if TOWNS[tags["place"]] >= 2:
+                hoods.add(name, x, y)
+            spots.append((name, TOWNS[tags["place"]], x, y))
+        else:
+            kinds = [tags[key] for key in KINDS if key in tags]
+            if kinds and feature["geometry"]["type"] != "LineString":
+                spots.append((name, min(FIRST.get(kind, 5) for kind in kinds), x, y))
+
+    pathlib.Path(target).unlink(missing_ok=True)
+    db = sqlite3.connect(target)
+    db.executescript(
+        """
+        PRAGMA page_size = 4096;
+        CREATE TABLE area (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE place (id INTEGER PRIMARY KEY, name TEXT NOT NULL, area INTEGER NOT NULL,
+            lat INTEGER NOT NULL, lon INTEGER NOT NULL, rank INTEGER NOT NULL);
+        CREATE TABLE house (street INTEGER NOT NULL, number TEXT NOT NULL,
+            lat INTEGER NOT NULL, lon INTEGER NOT NULL, PRIMARY KEY (street, number)) WITHOUT ROWID;
+        CREATE VIRTUAL TABLE words USING fts4(content="", name, area);
+        """
+    )
+    areas, rows, by_name, seen = {}, [], collections.defaultdict(list), set()
+
+    def add(name, rank, x, y, city):
+        hood = hoods.at(x, y)
+        text = ", ".join(part for part in dict.fromkeys((hood, city)) if part and part != name)
+        at = (round(y * SCALE), round(x * SCALE))
+        # One place drawn twice, as a point and as a building.
+        if (name, at[0] // 100, at[1] // 100) in seen and rank >= 5:
+            return None
+        seen.add((name, at[0] // 100, at[1] // 100))
+        area = areas.setdefault(text, len(areas) + 1)
+        rows.append((len(rows) + 1, name, area, *at, rank, folded(name), folded(text)))
+        return len(rows)
+
+    for (name, city), stretches in sorted(streets.items()):
+        for group in clusters(stretches):
+            rank = min(stretch[0] for stretch in group)
+            x, y = max(group, key=lambda stretch: stretch[1])[2]
+            number = add(name, rank, x, y, city)
+            if number:
+                by_name[folded(name)].append((number, x, y))
+    for name, rank, x, y in spots:
+        add(name, rank, x, y, cities.at(x, y))
+
+    db.executemany("INSERT INTO area VALUES (?, ?)", ((number, text) for text, number in areas.items()))
+    db.executemany("INSERT INTO place VALUES (?, ?, ?, ?, ?, ?)", (row[:6] for row in rows))
+    db.executemany("INSERT INTO words (docid, name, area) VALUES (?, ?, ?)", ((row[0], row[6], row[7]) for row in rows))
+    kept = 0
+    for street, number, x, y in houses:
+        near = [(math.hypot(sx - x, sy - y), i) for i, sx, sy in by_name.get(folded(street), ())]
+        away, street_id = min(near, default=(1, 0))
+        # A long avenue is found by its middle, which can be this far from its ends.
+        if away < 0.15:
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO house VALUES (?, ?, ?, ?)",
+                (street_id, folded(number).replace(" ", ""), round(y * SCALE), round(x * SCALE)),
+            )
+            kept += cursor.rowcount
+    db.execute("INSERT INTO words (words) VALUES ('optimize')")
+    db.execute(f"PRAGMA user_version = {FORMAT}")
+    db.commit()
+    db.execute("VACUUM")
+    db.close()
+    print(f"{len(rows)} places, {len(areas)} areas, {kept} of {len(houses)} house numbers")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

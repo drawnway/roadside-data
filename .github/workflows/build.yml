@@ -96,6 +96,8 @@ jobs:
           python3 -I tools/build.py points.opl countries.geojson site "$(date --utc +%F)"
           python3 -I tools/check.py site
           cp site.html site/index.html
+          # The regions kept whole on a phone are built by hand. Their list is a file of this repository.
+          cp regions.json site/v1/regions.json
           cp -R state site/v1/state-2
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

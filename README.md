@@ -56,6 +56,31 @@ s,-23.52819,-46.66192,,
 
 The `v1` format only gains kinds. A different format gets a new folder.
 
+## Regions for use with no network
+
+`regions.json`, under the same address, lists regions a phone can keep whole: the roads to
+calculate routes, the map to draw and the places to search. The files are assets of the
+[releases](https://github.com/drawnway/roadside-data/releases) of this repository, one release
+for each region and day.
+
+```json
+{"format": 1, "regions": [{
+  "id": "br-sp", "country": "BR", "name": "São Paulo", "made": "2026-12-23",
+  "outline": [[[-46.1, -23.2], [-46.0, -23.3]]],
+  "files": [{"kind": "roads", "path": "br-sp-2026-12-23/roads.tar.gz",
+             "bytes": 215436340, "unpacked": 562780160, "sha256": "..."}]
+}]}
+```
+
+- `outline`: the region as rings of longitude and latitude, simplified to about 200 m.
+- `path`: under `https://github.com/drawnway/roadside-data/releases/download/`.
+- `roads`: tiles of [Valhalla](https://github.com/valhalla/valhalla) 3.9, as one tar.
+- `map`: vector tiles of the [OpenMapTiles](https://openmaptiles.org) schema, as MBTiles.
+- `places`: names of streets and places with their positions and house numbers, as SQLite.
+  `tools/offline/places.py` says how it is laid out.
+
+São Paulo, in Brazil, is the first. More follow once it has been driven with.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Ideas, regions and fixes to the tools are welcome.
@@ -73,11 +98,21 @@ osmium tags-filter region.osm.pbf n/highway=speed_camera,traffic_signals n/traff
 python3 tools/build.py points.opl countries.geojson site 2026-12-22
 ```
 
+A region for use with no network, and then the list with it:
+
+```sh
+tools/offline/region.sh br-sp work
+python3 tools/offline/list.py tools/offline/regions.json work/packs regions.json regions.json
+```
+
 `countries.geojson` is `ne_10m_admin_0_countries.geojson` from Natural Earth.
 
 ## License
 
 The data is © OpenStreetMap contributors and is made available under the
 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Anything you build
-from it must keep that credit and that license. Country outlines are from Natural Earth, in
+from it must keep that credit and that license. The map of a region also follows the
+[OpenMapTiles](https://openmaptiles.org) schema, whose design is under CC-BY: a map drawn from
+it credits "© OpenMapTiles © OpenStreetMap contributors". Default speeds come from
+[OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema), under the MIT license. Country outlines are from Natural Earth, in
 the public domain. The code in this repository is under the Apache License 2.0.
