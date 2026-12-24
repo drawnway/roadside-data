@@ -60,26 +60,29 @@ The `v1` format only gains kinds. A different format gets a new folder.
 
 `regions.json`, under the same address, lists regions a phone can keep whole: the roads to
 calculate routes, the map to draw and the places to search. The files are assets of the
-[releases](https://github.com/drawnway/roadside-data/releases) of this repository, one release
-for each region and day.
+[releases](https://github.com/drawnway/roadside-data/releases) of this repository.
 
 ```json
 {"format": 1, "regions": [{
   "id": "br-sp", "country": "BR", "name": "São Paulo", "made": "2026-12-23",
   "outline": [[[-46.1, -23.2], [-46.0, -23.3]]],
-  "files": [{"kind": "roads", "path": "br-sp-2026-12-23/roads.tar.gz",
+  "files": [{"kind": "roads", "path": "regions-1-1/br-sp-roads.tar.gz",
              "bytes": 215436340, "unpacked": 562780160, "sha256": "..."}]
 }]}
 ```
 
-- `outline`: the region as rings of longitude and latitude, simplified to about 200 m.
+- `outline`: the region as rings of longitude and latitude, simplified to about 200 m, or more
+  where a border is long.
 - `path`: under `https://github.com/drawnway/roadside-data/releases/download/`.
 - `roads`: tiles of [Valhalla](https://github.com/valhalla/valhalla) 3.9, as one tar.
 - `map`: vector tiles of the [OpenMapTiles](https://openmaptiles.org) schema, as MBTiles.
 - `places`: names of streets and places with their positions and house numbers, as SQLite.
   `tools/offline/places.py` says how it is laid out.
 
-São Paulo, in Brazil, is the first. More follow once it has been driven with.
+The 27 states of Brazil are there. Once a month the `Regions` workflow brings the extracts up to
+date, builds each region again and publishes them. The extracts themselves are kept in a
+`sources` release, so Geofabrik is asked only for the changes, with the tool it offers for it. The
+set in use and the one before it are kept, and older ones are deleted.
 
 ## Contributing
 
@@ -101,8 +104,9 @@ python3 tools/build.py points.opl countries.geojson site 2026-12-22
 A region for use with no network, and then the list with it:
 
 ```sh
+gh release download <newest sources release> --repo drawnway/roadside-data --dir work/source
 tools/offline/region.sh br-sp work
-python3 tools/offline/list.py tools/offline/regions.json work/packs regions.json regions.json
+python3 tools/offline/list.py tools/offline/regions.json work/packs - regions.json my-release files
 ```
 
 `countries.geojson` is `ne_10m_admin_0_countries.geojson` from Natural Earth.

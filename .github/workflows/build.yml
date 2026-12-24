@@ -96,8 +96,10 @@ jobs:
           python3 -I tools/build.py points.opl countries.geojson site "$(date --utc +%F)"
           python3 -I tools/check.py site
           cp site.html site/index.html
-          # The regions kept whole on a phone are built by hand. Their list is a file of this repository.
-          cp regions.json site/v1/regions.json
+          # The regions kept whole on a phone are built by regions.yml, which publishes their list.
+          curl --fail --silent --show-error --location --retry 3 --output site/v1/regions.json \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/regions.json"
+          jq --exit-status '.format == 1 and (.regions | length > 0)' site/v1/regions.json
           cp -R state site/v1/state-2
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

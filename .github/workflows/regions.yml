@@ -1,0 +1,175 @@
+name: Regions
+
+# Once a month the regions a phone can keep whole are built again. The extracts they are cut from
+# are kept in a release of this repository, and only what changed since is asked of Geofabrik.
+on:
+  schedule:
+    - cron: "23 2 3 * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Regions to build, as in "br-sp br-rj". Empty for all of them
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regions
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  sources:
+    name: Bring the extracts up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      regions: ${{ steps.pick.outputs.regions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pick
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          picked="$(jq --compact-output --arg only "$ONLY" '
+            ($only | split(" ") | map(select(. != ""))) as $wanted
+            | map({id, source}) | if $wanted == [] then . else map(select(.id | IN($wanted[]))) end' tools/offline/regions.json)"
+          if [ "$picked" = "[]" ]; then echo "::error::no such region"; exit 1; fi
+          echo "regions=$picked" >> "$GITHUB_OUTPUT"
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool pyosmium
+      - name: Bring the changes
+        run: |
+          set -euo pipefail
+          newest="$(gh release list --limit 100 --exclude-drafts --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | startswith("sources-"))] | max_by(.publishedAt).tagName')"
+          gh release download "$newest" --dir source --pattern '*.osm.pbf'
+          for file in source/*.osm.pbf; do
+            # It ends with 1 while there is more to fetch than one call takes.
+            status=1
+            for _ in $(seq 1 40); do
+              status=0
+              pyosmium-up-to-date --size 500 "$file" || status=$?
+              if [ "$status" -ne 1 ]; then break; fi
+            done
+            if [ "$status" -ne 0 ]; then echo "::error::the changes of $file were not all applied"; exit 1; fi
+          done
+          ls -l source
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: source
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  build:
+    name: ${{ matrix.region.id }}
+    needs: sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      # One region that fails does not hold back the others, which are published.
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        region: ${{ fromJSON(needs.sources.outputs.regions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+          path: work/source
+      - name: Build the region
+        env:
+          REGION: ${{ matrix.region.id }}
+          SOURCE: ${{ matrix.region.source }}
+        run: |
+          set -euo pipefail
+          find work/source -type f ! -name "$SOURCE.osm.pbf" -delete
+          status=0
+          tools/offline/region.sh "$REGION" work || status=$?
+          df -h .
+          if [ "$status" -ne 0 ]; then tail -n 30 work/"$REGION"/*.log; exit "$status"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pack-${{ matrix.region.id }}
+          path: work/packs
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [sources, build]
+    if: ${{ !cancelled() && needs.sources.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write # the releases
+      actions: write # to start the build that puts the list on the page
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pack-*
+          path: packs
+          merge-multiple: true
+      - name: Publish the regions
+        env:
+          RELEASE: regions-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --output old.json \
+            https://drawnway.github.io/roadside-data/v1/regions.json
+          python3 -I tools/offline/list.py tools/offline/regions.json packs old.json regions.json "$RELEASE" files
+          # A draft until every file is in it: once published, a release here cannot be changed.
+          gh release create "$RELEASE" --draft --title "Regions, $(date --utc +%F)" \
+            --notes "Map data © OpenStreetMap contributors, ODbL. Map schema © OpenMapTiles, CC-BY." files/* regions.json
+          gh release edit "$RELEASE" --draft=false --latest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+          path: source
+      - name: Keep the extracts for the next time
+        env:
+          RELEASE: sources-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE" --draft --prerelease --title "Extracts, $(date --utc +%F)" \
+            --notes "What the regions are cut from. Map data © OpenStreetMap contributors, ODbL, cut by Geofabrik." source/*.osm.pbf
+          gh release edit "$RELEASE" --draft=false
+      # A phone may be in the middle of a download from the list before this one, so what that one
+      # names stays too. All else goes, and this repository holds two sets of files at the most.
+      - name: Delete what no list names
+        run: |
+          set -euo pipefail
+          jq --raw-output '.regions[].files[].path | split("/")[0]' old.json regions.json | sort --unique > named.txt
+          newest="$(gh release list --limit 100 --exclude-drafts --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | startswith("sources-"))] | max_by(.publishedAt).tagName')"
+          echo "$newest" >> named.txt
+          gh release list --limit 100 --json tagName \
+            --jq '.[].tagName | select(test("^(regions|sources|[a-z]{2}-[a-z]+)-"))' > all.txt
+          grep --line-regexp --invert-match --file=named.txt all.txt > old.txt || true
+          while read -r tag; do
+            echo "Deleting $tag"
+            gh release delete "$tag" --yes
+          done < old.txt
+      - name: Put the list on the page
+        run: gh workflow run build.yml

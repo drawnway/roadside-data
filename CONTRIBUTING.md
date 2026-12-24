@@ -19,6 +19,9 @@ the terms of that source allow.
 Open an issue first. A region costs one whole read of its extract, so regions are added one
 at a time. The change itself is one line in `tools/regions.txt`.
 
+A region to keep whole on a phone is a line in `tools/offline/regions.json`: its code in ISO
+3166-2 and the extract it is cut from. A new extract is added by hand to the sources release.
+
 ## Changing the tools or the workflow
 
 1. Open an issue before a large change.
