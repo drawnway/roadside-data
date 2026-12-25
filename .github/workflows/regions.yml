@@ -69,10 +69,39 @@ jobs:
             if [ "$status" -ne 0 ]; then echo "::error::the changes of $file were not all applied"; exit 1; fi
           done
           ls -l source
+      # One each, so a region downloads only the one it is cut from.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sources
-          path: source
+          name: source-norte
+          path: source/norte.osm.pbf
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-nordeste
+          path: source/nordeste.osm.pbf
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-centro-oeste
+          path: source/centro-oeste.osm.pbf
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-sudeste
+          path: source/sudeste.osm.pbf
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-sul
+          path: source/sul.osm.pbf
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -99,15 +128,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sources
+          name: source-${{ matrix.region.source }}
           path: work/source
       - name: Build the region
         env:
           REGION: ${{ matrix.region.id }}
-          SOURCE: ${{ matrix.region.source }}
         run: |
           set -euo pipefail
-          find work/source -type f ! -name "$SOURCE.osm.pbf" -delete
           status=0
           tools/offline/region.sh "$REGION" work || status=$?
           df -h .
@@ -152,8 +179,9 @@ jobs:
           gh release edit "$RELEASE" --draft=false --latest
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sources
+          pattern: source-*
           path: source
+          merge-multiple: true
       - name: Keep the extracts for the next time
         env:
           RELEASE: sources-${{ github.run_number }}-${{ github.run_attempt }}
