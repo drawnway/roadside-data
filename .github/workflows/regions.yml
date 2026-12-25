@@ -175,8 +175,9 @@ jobs:
           RELEASE: regions-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 --output old.json \
-            https://drawnway.github.io/roadside-data/v1/regions.json
+          # What the last run published, and not the page: the page is late when its build failed,
+          # and a list made from it would lose the regions published since.
+          gh release download --pattern regions.json --output old.json
           python3 -I tools/offline/list.py tools/offline/regions.json packs old.json regions.json "$RELEASE" files
           # A draft until every file is in it: once published, a release here cannot be changed.
           gh release create "$RELEASE" --draft --title "Regions, $(date --utc +%F)" \
@@ -195,12 +196,14 @@ jobs:
           gh release create "$RELEASE" --draft --prerelease --title "Extracts, $(date --utc +%F)" \
             --notes "What the regions are cut from. Map data © OpenStreetMap contributors, ODbL, cut by Geofabrik." source/*.osm.pbf
           gh release edit "$RELEASE" --draft=false
-      # A phone may be in the middle of a download from the list before this one, so what that one
-      # names stays too. All else goes, and this repository holds two sets of files at the most.
+      # A phone may be in the middle of a download from the list before this one, or read the list
+      # still on the page, so what those name stays too. All else goes.
       - name: Delete what no list names
         run: |
           set -euo pipefail
-          jq --raw-output '.regions[].files[].path | split("/")[0]' old.json regions.json | sort --unique > named.txt
+          curl --fail --silent --show-error --location --retry 3 --output page.json \
+            https://drawnway.github.io/roadside-data/v1/regions.json
+          jq --raw-output '.regions[].files[].path | split("/")[0]' page.json old.json regions.json | sort --unique > named.txt
           newest="$(gh release list --limit 100 --exclude-drafts --json tagName,publishedAt \
             --jq '[.[] | select(.tagName | startswith("sources-"))] | max_by(.publishedAt).tagName')"
           echo "$newest" >> named.txt
