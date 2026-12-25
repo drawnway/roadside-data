@@ -46,6 +46,8 @@ jobs:
           echo "regions=$picked" >> "$GITHUB_OUTPUT"
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool pyosmium
       - name: Bring the changes
+        env:
+          MOST_DAYS: 45
         run: |
           set -euo pipefail
           newest="$(gh release list --limit 100 --exclude-drafts --json tagName,publishedAt \
@@ -66,7 +68,12 @@ jobs:
                 sleep 60
               fi
             done
-            if [ "$status" -ne 0 ]; then echo "::error::the changes of $file were not all applied"; exit 1; fi
+            if [ "$status" -eq 0 ]; then continue; fi
+            # The server is away. A map a few weeks old is worth more than none, one of years is not.
+            stamp="$(osmium fileinfo --get header.option.osmosis_replication_timestamp "$file")"
+            age=$(( ($(date +%s) - $(date --date "${stamp:?has no date}" +%s)) / 86400 ))
+            if [ "$age" -gt "$MOST_DAYS" ]; then echo "::error::$file is $age days old and was not brought up to date"; exit 1; fi
+            echo "::warning::$file is used as it was $age days ago: not all its changes could be fetched"
           done
           ls -l source
       # One each, so a region downloads only the one it is cut from.
