@@ -19,6 +19,7 @@ pack="$work/pack"
 
 region="$(jq --exit-status --arg id "$id" '.[] | select(.id == $id)' "$here/regions.json")"
 source="$root/source/$(jq --raw-output .source <<< "$region").osm.pbf"
+border="$(jq --raw-output --arg folder "$root/source" '.border // empty | "\($folder)/\(.).osm.pbf"' <<< "$region")"
 boundary="$(jq --raw-output .boundary <<< "$region")"
 country="$(jq --raw-output .country <<< "$region")"
 
@@ -48,16 +49,24 @@ engine() {
 }
 
 echo "== data"
-if [[ ! -s "$source" ]]; then
-  echo "$source is missing" >&2
-  exit 1
-fi
+for extract in "$source" ${border:+"$border"}; do
+  if [[ ! -s "$extract" ]]; then
+    echo "$extract is missing" >&2
+    exit 1
+  fi
+done
 fetch "$PLANETILER_URL" "$shared/planetiler.jar"
 pinned "$PLANETILER_SHA256" "$shared/planetiler.jar"
 fetch "$SPEEDS_URL" "$shared/default_speeds.json"
 pinned "$SPEEDS_SHA256" "$shared/default_speeds.json"
 cd "$work"
 osmium tags-filter "$source" "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
+# An extract may lack a piece of the line it ends at. The one on the other side has it.
+if [[ -n "$border" ]]; then
+  osmium tags-filter "$border" "r/ISO3166-2=$boundary" -o beyond.osm.pbf --overwrite
+  mv boundary.osm.pbf within.osm.pbf
+  osmium merge within.osm.pbf beyond.osm.pbf -o boundary.osm.pbf --overwrite
+fi
 osmium export boundary.osm.pbf --geometry-types=polygon -o boundary.geojson --overwrite
 osmium tags-filter --omit-referenced "$source" "r/ISO3166-1=$country" -o country-tags.osm --overwrite
 python3 -I "$here/outline.py" boundary.geojson "$id" country-tags.osm region.poly "$pack/outline.json" country.osm
