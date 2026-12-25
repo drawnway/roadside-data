@@ -84,6 +84,31 @@ date, builds each region again and publishes them. The extracts themselves are k
 `sources` release, so Geofabrik is asked only for the changes, with the tool it offers for it. The
 set in use and the one before it are kept, and older ones are deleted.
 
+## Driving restrictions by plate
+
+`restrictions.json`, under the same address, says where and when a vehicle may not be driven
+because of the last digit of its plate. São Paulo is there. It is `restrictions/rules.json` of this
+repository, edited by hand and checked by `tools/check_restrictions.py`.
+
+**It is not legal advice.** A rule can change before this file does. The signs on the road and the
+official source decide.
+
+| Field of a zone | What it holds |
+|---|---|
+| `id` | Never changes and is never used again for another |
+| `name`, `country`, `source` | What the driver calls the rule, ISO 3166-1 alpha-2, and the official text |
+| `valid_from`, `valid_until` | The days the rule is vouched for. After them it is not known, which does not mean free |
+| `utc_offset_min` | Local time as minutes from UTC. A place with daylight saving needs an edit at each change |
+| `precision` | `coarse` when the outline is a rough drawing. Optional |
+| `vehicles` | Any of `car`, `motorcycle`, `scooter`, `truck`. Without it the rule holds for all |
+| `polygon` | 3 to 500 points `[lat, lon]`, not closed, not across the 180th meridian |
+| `windows` | `{"weekday": "mon", "start_min": 420, "end_min": 600}`, in minutes of the local day. One across midnight belongs to the day it starts on |
+| `digits` | The restricted last digits of each weekday |
+| `suspended`, `holidays` | Periods, both ends included, and days the rule does not hold |
+
+To propose a change, edit the file, set `updated`, run the check and link the official source in the
+pull request. Draw an outline from OpenStreetMap, never from a map with other terms.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Ideas, regions and fixes to the tools are welcome.

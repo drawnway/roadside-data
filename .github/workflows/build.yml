@@ -108,6 +108,8 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/regions.json"
           jq --exit-status '.format == 1 and (.regions | length > 0)' site/v1/regions.json
           cp -R state site/v1/state-2
+          python3 -I tools/check_restrictions.py
+          cp restrictions/rules.json site/v1/restrictions.json
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
