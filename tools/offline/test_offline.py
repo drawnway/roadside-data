@@ -11,6 +11,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import importlib
 
+import coverage
 import outline
 
 regions = importlib.import_module("list")
@@ -30,6 +31,7 @@ class ListTest(unittest.TestCase):
         pack.mkdir(parents=True)
         (pack / "made.txt").write_text(made + "\n")
         (pack / "outline.json").write_text("[[[0,0],[1,0],[1,1],[0,0]]]")
+        (pack / "coverage.json").write_text('{"km":10,"limits":54}')
         (pack / "map.mbtiles").write_bytes(b"map")
         for file in ("roads.tar.gz", "places.db.gz"):
             (pack / file).write_bytes(gzip.compress(b"0123456789"))
@@ -44,6 +46,10 @@ class ListTest(unittest.TestCase):
         self.assertEqual("r1/aa-one-roads.tar.gz", roads["path"])
         self.assertEqual(10, roads["unpacked"])
         self.assertEqual(roads["bytes"], (self.at / "files" / "aa-one-roads.tar.gz").stat().st_size)
+
+    def test_what_the_map_knows_goes_with_the_region(self):
+        self.pack("aa-one")
+        self.assertEqual({"km": 10, "limits": 54}, self.run_list()["aa-one"]["coverage"])
 
     def test_a_region_not_built_keeps_its_entry(self):
         self.pack("aa-one")
@@ -68,6 +74,29 @@ class ListTest(unittest.TestCase):
         regions.MOST_RELEASE = 10
         with self.assertRaises(SystemExit):
             self.run_list()
+
+
+class CoverageTest(unittest.TestCase):
+    def road(self, east, **tags):
+        shape = {"type": "LineString", "coordinates": [[0, 0], [east, 0]]}
+        return {"properties": {"highway": "primary", **tags}, "geometry": shape}
+
+    def point(self, **tags):
+        return {"properties": tags, "geometry": {"type": "Point", "coordinates": [0, 0]}}
+
+    def test_a_share_is_of_the_length_of_the_main_roads(self):
+        small = self.road(9, highway="residential", maxspeed="30")
+        found = coverage.counted([self.road(1, maxspeed="60"), self.road(2, lit="no"), small])
+        self.assertEqual((334, 33, 66, 0), (found["km"], found["limits"], found["lit"], found["lanes"]))
+
+    def test_cameras_lights_and_tolls_are_counted(self):
+        points = [self.point(highway="speed_camera"), self.point(highway="traffic_signals"), self.point(barrier="toll_booth")]
+        found = coverage.counted([self.road(1), *points, points[0]])
+        self.assertEqual((2, 1, 1), (found["cameras"], found["signals"], found["tolls"]))
+
+    def test_a_region_with_no_road_is_a_mistake(self):
+        with self.assertRaises(SystemExit):
+            coverage.counted([])
 
 
 class OutlineTest(unittest.TestCase):

@@ -73,6 +73,10 @@ calculate routes, the map to draw and the places to search. The files are assets
 
 - `outline`: the region as rings of longitude and latitude, simplified to about 200 m, or more
   where a border is long.
+- `coverage`: what OpenStreetMap knows there: the length of the main roads, from motorways to
+  tertiary ones, in `km`; the share of it, in percent, with a speed limit (`limits`), a number of
+  `lanes`, street lighting (`lit`), a `surface` and a `width`; and how many speed `cameras`,
+  traffic `signals` and `tolls` are mapped. Regions built before 2026-12-26 have none.
 - `path`: under `https://github.com/drawnway/roadside-data/releases/download/`.
 - `roads`: tiles of [Valhalla](https://github.com/valhalla/valhalla) 3.9, as one tar.
 - `map`: vector tiles of the [OpenMapTiles](https://openmaptiles.org) schema, as MBTiles.
