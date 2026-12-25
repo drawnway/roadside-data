@@ -2,8 +2,8 @@
 
     list.py <regions.json> <packs folder> <old list or -> <new list> <release> <files folder>
 
-A pack is a folder named after its region with `made.txt`, `outline.json`, `roads.tar.gz`,
-`map.mbtiles` and `places.db.gz`. Its files are moved to the files folder as the release is to
+A pack is a folder named after its region with `made.txt`, `outline.json`, `coverage.json`,
+`roads.tar.gz`, `map.mbtiles` and `places.db.gz`. Its files are moved to the files folder as the release is to
 have them. Regions with no pack keep their entry of the old list. A list that would not be right
 for a phone, or a release larger than this repository should hold, is refused.
 Standard library only.
@@ -63,7 +63,9 @@ def entry(region, pack, release, ready):
     outline = json.loads((pack / "outline.json").read_text(encoding="utf-8"))
     if not outline:
         raise SystemExit(f"{region['id']} has no outline")
-    return {**{key: region[key] for key in ("id", "country", "name")}, "made": made, "outline": outline, "files": files}
+    coverage = json.loads((pack / "coverage.json").read_text(encoding="utf-8"))
+    about = {key: region[key] for key in ("id", "country", "name")}
+    return {**about, "made": made, "coverage": coverage, "outline": outline, "files": files}
 
 
 def size_of(regions):

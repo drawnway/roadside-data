@@ -126,6 +126,13 @@ osmium export towns8.osm.pbf --geometry-types=polygon -f geojsonseq -x print_rec
 python3 -I "$here/places.py" names.jsonl towns.jsonl places.db
 gzip -9 --no-name --stdout places.db > "$pack/places.db.gz"
 
+echo "== what the map knows"
+osmium tags-filter region.osm.pbf \
+  w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link \
+  n/highway=speed_camera,traffic_signals n/barrier=toll_booth -o known.osm.pbf --overwrite
+osmium export known.osm.pbf --geometry-types=point,linestring -f geojsonseq -x print_record_separator=false -o known.jsonl --overwrite
+python3 -I "$here/coverage.py" known.jsonl "$pack/coverage.json"
+
 rm -rf "$root/packs/$id"
 mv "$pack" "$root/packs/$id"
 ls -l "$root/packs/$id"
