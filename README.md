@@ -144,4 +144,6 @@ from it must keep that credit and that license. The map of a region also follows
 [OpenMapTiles](https://openmaptiles.org) schema, whose design is under CC-BY: a map drawn from
 it credits "© OpenMapTiles © OpenStreetMap contributors". Default speeds come from
 [OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema), under the MIT license.
+Time zones come from [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder),
+under the Open Database License too, so a road closed at some hours is known to be closed.
 Country outlines are from Natural Earth, in the public domain. The code in this repository is under the Apache License 2.0.

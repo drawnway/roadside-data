@@ -30,6 +30,9 @@ PLANETILER_URL="https://github.com/onthegomap/planetiler/releases/download/v0.11
 PLANETILER_SHA256="ef972d7ce4688c182fe05399dbebc877cb23ea38467f91454f61c9d95fb32248"
 SPEEDS_URL="https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/c9c6872d5ec656f5d290944b44eb1a103ed539fa/default_speeds.json"
 SPEEDS_SHA256="9953f78c2407b8d2e3701fce6cc93c6a91b207a365a5d2f5564a6d1c231e5ba7"
+ZONES="timezones-with-oceans-1970"
+ZONES_URL="https://github.com/evansiroky/timezone-boundary-builder/releases/download/2026f/$ZONES.shapefile.zip"
+ZONES_SHA256="1e9829c867229c1cbc9ebd20a3d77211e63e54e20376583b056f642802dcc3d3"
 AGENT="drawnway-roadside-data (https://github.com/drawnway/roadside-data)"
 
 fetch() {
@@ -59,6 +62,8 @@ fetch "$PLANETILER_URL" "$shared/planetiler.jar"
 pinned "$PLANETILER_SHA256" "$shared/planetiler.jar"
 fetch "$SPEEDS_URL" "$shared/default_speeds.json"
 pinned "$SPEEDS_SHA256" "$shared/default_speeds.json"
+fetch "$ZONES_URL" "$shared/$ZONES.zip"
+pinned "$ZONES_SHA256" "$shared/$ZONES.zip"
 cd "$work"
 osmium tags-filter "$source" "r/ISO3166-2=$boundary" -o boundary.osm.pbf --overwrite
 # An extract may lack a piece of the line it ends at. The one on the other side has it.
@@ -75,10 +80,19 @@ osmium merge country.osm boundary.osm.pbf -o admins.osm.pbf --overwrite
 osmium extract --polygon region.poly "$source" -o region.osm.pbf --overwrite
 osmium fileinfo --extended --get data.timestamp.last region.osm.pbf | cut -c 1-10 > "$pack/made.txt"
 
+echo "== time zones"
+# Without them the router does not know what time it is at a road, and takes one closed at that hour.
+# The same as valhalla_build_timezones, which downloads its own file and so cannot be pinned.
+rm -rf zones zones.sqlite
+unzip -q "$shared/$ZONES.zip" -d zones
+shape="$(find zones -name '*.shp')"
+engine spatialite_tool -i -shp "${shape%.shp}" -d zones.sqlite -t tz_world -s 4326 -g geom -c UTF-8 > zones.log 2>&1
+engine spatialite zones.sqlite "SELECT CreateSpatialIndex('tz_world', 'geom');" >> zones.log 2>&1
+
 echo "== roads"
 mkdir -p tiles
 engine valhalla_build_config --mjolnir-tile-dir /work/tiles --mjolnir-tile-extract /work/roads.tar \
-  --mjolnir-admin /work/admins.sqlite --mjolnir-default-speeds-config /shared/default_speeds.json > config.json
+  --mjolnir-admin /work/admins.sqlite --mjolnir-timezone /work/zones.sqlite --mjolnir-default-speeds-config /shared/default_speeds.json > config.json
 engine valhalla_build_admins --config /work/config.json /work/admins.osm.pbf > admins.log 2>&1
 known="$(python3 -I -c 'import sqlite3, sys; print(*(row[0] for row in sqlite3.connect(sys.argv[1]).execute("SELECT iso_code FROM admins ORDER BY admin_level")), sep="-")' admins.sqlite)"
 if [[ "$known" != "$boundary" ]]; then
@@ -86,6 +100,10 @@ if [[ "$known" != "$boundary" ]]; then
   exit 1
 fi
 engine valhalla_build_tiles --config /work/config.json /work/region.osm.pbf > tiles.log 2>&1
+if grep --quiet "Time zone db" tiles.log; then
+  echo "The roads were built with no time zones" >&2
+  exit 1
+fi
 engine valhalla_build_extract --config /work/config.json --overwrite
 gzip -9 --no-name --stdout roads.tar > "$pack/roads.tar.gz"
 
