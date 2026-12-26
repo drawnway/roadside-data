@@ -111,6 +111,31 @@ jobs:
           python3 -I tools/check_restrictions.py
           cp restrictions/rules.json site/v1/restrictions.json
 
+      # One question a week for the whole world. A closed road missed for a week is better than
+      # no cameras, so without an answer the last one that was whole is published again.
+      - name: Write the roads that close at some hours
+        env:
+          STATE_URL: https://drawnway.github.io/roadside-data/v1/state-2
+          MAP_SERVICE: https://overpass-api.de/api/interpreter
+          AGENT: drawnway-roadside-data (https://github.com/drawnway/roadside-data)
+        run: |
+          set -euo pipefail
+          written=""
+          for wait in 0 60 180; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --max-time 300 --user-agent "$AGENT" --output closed.json \
+                --data-urlencode data@tools/closed.overpassql "$MAP_SERVICE" && python3 -I tools/closed.py closed.json site; then
+              written=yes
+              break
+            fi
+          done
+          if [ -z "$written" ]; then
+            echo "::warning::the map service gave no whole answer, so the roads of an earlier week are published"
+            curl --fail --silent --show-error --location --retry 3 "$STATE_URL/closed.json.gz" | gunzip > closed.json
+            python3 -I tools/closed.py closed.json site
+          fi
+          gzip -9 --stdout closed.json > site/v1/state-2/closed.json.gz
+
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
