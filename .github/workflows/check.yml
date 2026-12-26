@@ -28,6 +28,8 @@ jobs:
           python3 -I -m compileall -q tools
       - name: The driving restrictions
         run: python3 -I tools/check_restrictions.py
+      - name: The roads that close
+        run: python3 -I tools/test_closed.py
       - name: The regions
         run: |
           python3 -I tools/offline/test_offline.py

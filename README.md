@@ -32,6 +32,8 @@ Base address: `https://drawnway.github.io/roadside-data/v1/`
 |---|---|
 | `manifest.json` | The date of the data, the counts, the zoom and the list of tiles that exist |
 | `7/{x}/{y}.csv` | The points inside one Web Mercator tile at zoom 7 |
+| `closed/tiles.txt` | The tiles that have a road that closes at some hours, one `x/y` a line |
+| `closed/{x}/{y}.json` | Those roads, inside one Web Mercator tile at zoom 7 |
 | `state/{region}.osm.pbf` | The points of one region as OpenStreetMap data, which the next run starts from |
 
 A tile that is not in the manifest has no points. Each line of a tile is one point:
@@ -55,6 +57,20 @@ s,-23.52819,-46.66192,,
   follow that. Empty when unknown.
 
 The `v1` format only gains kinds. A different format gets a new folder.
+
+## Roads that close at some hours
+
+Avenues closed to cars on Sundays, streets closed for school or for a market. For the whole
+world, from the `access`, `vehicle`, `motor_vehicle` and `motorcar` tags of OpenStreetMap that
+say `no` at some hours, such as `motor_vehicle:conditional=no @ (Su 07:00-17:00)`.
+
+A file is `{"elements":[...]}` in the form the Overpass API answers in: each way with its `id`,
+its `geometry` and the tags that say its name, its direction and when it closes. A way that
+crosses into another tile is in both. A tile that is not in `tiles.txt` has none.
+
+They are asked for once a week, in one request. When the service gives no whole answer the last
+one that was whole is published again. A closure that is not in OpenStreetMap is not here: the
+place to add it is OpenStreetMap, and it arrives the week after.
 
 ## Regions for use with no network
 
@@ -128,6 +144,7 @@ the next weekly build picks it up for every app.
 osmium tags-filter region.osm.pbf n/highway=speed_camera,traffic_signals n/traffic_calming \
   n/railway=level_crossing,tram_level_crossing -R -f opl -o points.opl
 python3 tools/build.py points.opl countries.geojson site 2026-12-22
+python3 tools/closed.py answer-to-closed.overpassql.json site
 ```
 
 A region for use with no network, and then the list with it:
