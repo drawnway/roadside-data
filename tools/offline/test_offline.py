@@ -157,7 +157,7 @@ class AddressTest(unittest.TestCase):
         return done.returncode, gzip.open(self.at / "aa.csv.gz", "rt").read().splitlines() if done.returncode == 0 else done.stderr
 
     def test_a_number_is_written_once_where_it_is_best_known(self):
-        lines = (address(20, -1.5, -2.5, 2), address(20, -1.123456, -2.5, 1), address(3, -1.1, -2.1))
+        lines = (address(20, -1.121, -2.5, 2), address(20, -1.123456, -2.5, 1), address(3, -1.1, -2.1))
         self.assertEqual((0, ["RUA DO SOL;3;-1.10000;-2.10000", "RUA DO SOL;20;-1.12346;-2.50000"]), self.cut(*lines))
 
     def test_a_house_with_no_number_or_no_place_of_its_own_is_left_out(self):
@@ -172,21 +172,32 @@ class AddressTest(unittest.TestCase):
         houses = [(1, -2355601, -4665953), (150, -2355700, -4665800), (151, 40, 9), (99999, 0, 0)]
         self.assertEqual(houses, unpacked(places.packed(reversed(houses))))
 
-    def test_a_registered_house_goes_to_the_nearest_street_of_its_name(self):
+    def test_two_streets_of_one_name_in_a_town_both_keep_their_numbers(self):
+        status, lines = self.cut(address(5, -1.1, -2.1), address(5, -1.4, -2.1))
+        self.assertEqual((0, 2), (status, len(lines)))
+
+    def test_small_words_do_not_matter_and_a_letter_for_a_name_does(self):
+        self.assertEqual(places.key("RUA SENHOR DO BONFIM"), places.key("Rua Senhor Bonfim"))
+        self.assertEqual(3, len({places.key(name) for name in ("Rua A", "RUA E", "Rua O")}))
+
+    def test_a_registered_house_goes_to_the_street_of_its_name_it_is_beside(self):
         def street(name, x):
             line = {"type": "LineString", "coordinates": [[x, -1.0], [x + 0.001, -1.0], [x + 0.002, -1.0]]}
             return json.dumps({"type": "Feature", "properties": {"name": name, "highway": "residential"}, "geometry": line})
 
-        (self.at / "names").write_text("\n".join((street("Rua do Sol", 2.0), street("Rua do Sol", 2.3))))
+        (self.at / "names").write_text("\n".join((street("Rua do Sol", 2.0), street("Rua do Sol", 2.03))))
         (self.at / "towns").write_text("")
-        with gzip.open(self.at / "aa.csv.gz", "wt") as file:
-            # The small words are written another way, and the last two are on no street of the map.
-            file.write("RUA SOL;5;-1.00010;2.00100\nRUA SOL;5;-1.00010;2.30100\nRUA SOL;9;-1.0;9.0\nRUA LUA;1;-1.0;2.0\n")
+        self.cut(
+            # One of each street, and the first is also written twice: the one beside the street is kept.
+            address(5, -1.0001, 2.001), address(5, -1.0001, 2.031), address(5, -1.0001, 1.9985),
+            # Of a street of that name the map lacks, 5 km away, and of one of another name.
+            address(9, -1.05, 2.001), address(1, -1.0, 2.001, street="RUA;;DA LUA"),
+        )
         places.main(self.at / "names", self.at / "towns", self.at / "db", self.at / "aa.csv.gz")
         db = sqlite3.connect(self.at / "db")
         self.addCleanup(db.close)
         found = db.execute("SELECT p.lon, r.houses FROM register r JOIN place p ON p.id = r.street ORDER BY p.lon").fetchall()
-        self.assertEqual([(200100, [(5, -100010, 200100)]), (230100, [(5, -100010, 230100)])], [(x, unpacked(b)) for x, b in found])
+        self.assertEqual([(200100, [(5, -100010, 200100)]), (203100, [(5, -100010, 203100)])], [(x, unpacked(b)) for x, b in found])
 
 
 if __name__ == "__main__":

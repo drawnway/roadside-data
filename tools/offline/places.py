@@ -29,6 +29,10 @@ AROUND = 0.03
 CELL = 0.05
 # A long avenue is found by its middle, which can be this far from its ends, in degrees.
 ALONG = 0.15
+# A registered house is on a street that passes this near, in degrees, and no further.
+REACH = 0.003
+# How far apart the points are that stand for the line of a street, in degrees.
+STEP = 0.0007
 # Words one source writes in the name of a street and another leaves out.
 LINKS = {"a", "as", "o", "os", "e", "da", "das", "de", "do", "dos"}
 
@@ -159,7 +163,41 @@ def clusters(stretches):
 def key(street):
     """What tells one street from another, however the small words of its name are written."""
     words = folded(street).split()
-    return " ".join(word for word in words if word not in LINKS) or " ".join(words)
+    # The last one is kept: it is what tells "Rua A" from "Rua E".
+    return " ".join([word for word in words[:-1] if word not in LINKS] + words[-1:])
+
+
+def along(shape):
+    """Points along a line, near enough to each other to stand for it."""
+    for (ax, ay), (bx, by) in zip(shape, shape[1:]):
+        steps = max(1, math.ceil(math.hypot(bx - ax, by - ay) / STEP))
+        for step in range(steps):
+            yield ax + (bx - ax) * step / steps, ay + (by - ay) * step / steps
+    yield shape[-1]
+
+
+class Lines:
+    """The streets of one name, by where they pass."""
+
+    def __init__(self):
+        self.cells = collections.defaultdict(list)
+
+    def add(self, street, spots):
+        for x, y in spots:
+            self.cells[math.floor(x / REACH), math.floor(y / REACH)].append((street, x, y))
+
+    def nearest(self, x, y):
+        """How far the nearest street is and which, or None when all are too far."""
+        column, row = math.floor(x / REACH), math.floor(y / REACH)
+        away, street = min(
+            (
+                (math.hypot(px - x, py - y), street)
+                for c in range(column - 1, column + 2) for r in range(row - 1, row + 2)
+                for street, px, py in self.cells.get((c, r), ())
+            ),
+            default=(REACH, None),
+        )
+        return (away, street) if away < REACH else None
 
 
 def nearest(streets, x, y):
@@ -188,20 +226,26 @@ def packed(houses):
     return bytes(out)
 
 
-def registered(addresses, by_key):
+def registered(addresses, lines_of):
     """The houses of an address register, by the street of the map each is on."""
     streets = collections.defaultdict(dict)
     known = total = 0
     with gzip.open(addresses, "rt", encoding="utf-8", newline="") as file:
         for name, lines in itertools.groupby(csv.reader(file, delimiter=";", quoting=csv.QUOTE_NONE), lambda line: line[0]):
-            alike = by_key.get(key(name), ())
+            alike = lines_of.get(key(name))
             for _, number, lat, lon in lines:
                 total += 1
+                if alike is None:
+                    continue
                 y, x = float(lat), float(lon)
-                street = nearest(alike, x, y)
-                if street is not None:
-                    known += 1
-                    streets[street].setdefault(int(number), (round(y * SCALE), round(x * SCALE)))
+                near = alike.nearest(x, y)
+                if near is None:
+                    continue
+                known += 1
+                away, street = near
+                was = streets[street].get(int(number))
+                if was is None or away < was[0]:
+                    streets[street][int(number)] = (away, round(y * SCALE), round(x * SCALE))
     print(f"{known} of {total} registered numbers are on a street of the map")
     return streets
 
@@ -227,7 +271,7 @@ def main(names, municipalities, target, addresses=None):
             continue
         if tags.get("highway") in ROADS and feature["geometry"]["type"] == "LineString":
             cells = {(math.floor(px / JOIN), math.floor(py / JOIN)) for px, py in shape}
-            streets[name, cities.at(x, y)].append((ROADS[tags["highway"]], len(shape), (x, y), cells))
+            streets[name, cities.at(x, y)].append((ROADS[tags["highway"]], len(shape), (x, y), cells, list(along(shape)) if addresses else []))
         elif tags.get("place") in TOWNS and feature["geometry"]["type"] == "Point":
             if TOWNS[tags["place"]] >= 2:
                 hoods.add(name, x, y)
@@ -252,6 +296,7 @@ def main(names, municipalities, target, addresses=None):
         """
     )
     areas, rows, by_name, seen = {}, [], collections.defaultdict(list), set()
+    lines_of = collections.defaultdict(Lines)
 
     def add(name, rank, x, y, city):
         hood = hoods.at(x, y)
@@ -272,6 +317,8 @@ def main(names, municipalities, target, addresses=None):
             number = add(name, rank, x, y, city)
             if number:
                 by_name[folded(name)].append((number, x, y))
+                for stretch in group:
+                    lines_of[key(name)].add(number, stretch[4])
     for name, rank, x, y in spots:
         add(name, rank, x, y, cities.at(x, y))
 
@@ -288,12 +335,9 @@ def main(names, municipalities, target, addresses=None):
             )
             kept += cursor.rowcount
     if addresses:
-        by_key = collections.defaultdict(list)
-        for name, streets_of_it in by_name.items():
-            by_key[key(name)].extend(streets_of_it)
         db.executemany(
             "INSERT INTO register VALUES (?, ?)",
-            ((street, packed((number, *at) for number, at in houses.items())) for street, houses in registered(addresses, by_key).items()),
+            ((street, packed((number, lat, lon) for number, (_, lat, lon) in houses.items())) for street, houses in registered(addresses, lines_of).items()),
         )
     db.execute("INSERT INTO words (words) VALUES ('optimize')")
     db.execute(f"PRAGMA user_version = {FORMAT}")
