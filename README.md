@@ -97,12 +97,16 @@ calculate routes, the map to draw and the places to search. The files are assets
 - `roads`: tiles of [Valhalla](https://github.com/valhalla/valhalla) 3.9, as one tar.
 - `map`: vector tiles of the [OpenMapTiles](https://openmaptiles.org) schema, as MBTiles.
 - `places`: names of streets and places with their positions and house numbers, as SQLite.
-  `tools/offline/places.py` says how it is laid out.
+  `tools/offline/places.py` says how it is laid out. In Brazil it also has the house numbers of
+  the 2022 census, packed by street in the table `register`.
 
 The 27 states of Brazil are there. Once a month the `Regions` workflow brings the extracts up to
 date, builds each region again and publishes them. The extracts themselves are kept in a
 `sources` release, so Geofabrik is asked only for the changes, with the tool it offers for it. The
 set in use and the one before it are kept, and older ones are deleted.
+
+The `Addresses` workflow, run by hand once for each census, cuts the address register of each state
+and publishes it as the release `addresses-br-2022`. A region names that release in `addresses`.
 
 ## Driving restrictions by plate
 
@@ -167,4 +171,8 @@ it credits "© OpenMapTiles © OpenStreetMap contributors". Default speeds come 
 [OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema), under the MIT license.
 Time zones come from [Timezone Boundary Builder](https://github.com/evansiroky/timezone-boundary-builder),
 under the Open Database License too, so a road closed at some hours is known to be closed.
+House numbers of Brazil come from the
+[CNEFE](https://www.ibge.gov.br/estatisticas/sociais/populacao/38734-cadastro-nacional-de-enderecos-para-fins-estatisticos.html),
+the national address register of the 2022 census, by IBGE. Only street, number and place are kept, and IBGE
+is to be credited as the source.
 Country outlines are from Natural Earth, in the public domain. The code in this repository is under the Apache License 2.0.

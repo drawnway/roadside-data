@@ -1,11 +1,15 @@
 """Writes the places of a region as a small SQLite file the app searches with no network.
 
-    places.py <names.jsonl> <municipalities.jsonl> <places.db>
+    places.py <names.jsonl> <municipalities.jsonl> <places.db> [<addresses.csv.gz>]
 
-Both inputs are what `osmium export -f geojsonseq` gives. Only the standard library is used.
+The first two are what `osmium export -f geojsonseq` gives. The last, for a country whose address
+register is open, is what `addresses.sh` gives. Only the standard library is used.
 """
 
 import collections
+import csv
+import gzip
+import itertools
 import json
 import math
 import pathlib
@@ -23,6 +27,10 @@ JOIN = 0.01
 AROUND = 0.03
 # The grid that says which municipality a place is in, in degrees.
 CELL = 0.05
+# A long avenue is found by its middle, which can be this far from its ends, in degrees.
+ALONG = 0.15
+# Words one source writes in the name of a street and another leaves out.
+LINKS = {"a", "as", "o", "os", "e", "da", "das", "de", "do", "dos"}
 
 ROADS = {
     "motorway": 4, "trunk": 4, "primary": 4, "secondary": 4, "tertiary": 5,
@@ -148,7 +156,57 @@ def clusters(stretches):
         yield group
 
 
-def main(names, municipalities, target):
+def key(street):
+    """What tells one street from another, however the small words of its name are written."""
+    words = folded(street).split()
+    return " ".join(word for word in words if word not in LINKS) or " ".join(words)
+
+
+def nearest(streets, x, y):
+    """The street of `streets` whose middle is nearest to a house, or None when all are too far."""
+    away, street = min(((math.hypot(sx - x, sy - y), i) for i, sx, sy in streets), default=(ALONG, None))
+    return street if away < ALONG else None
+
+
+def packed(houses):
+    """Houses of one street, as (number, lat, lon), in the order of their numbers.
+
+    Each is written as how much further it is than the one before: the number as it is, and lat and
+    lon with their sign in the lowest bit. Each of the three takes 7 bits a byte, the lowest first,
+    and the top bit says that more follow.
+    """
+    out = bytearray()
+    before = (0, 0, 0)
+    for house in sorted(houses):
+        number, lat, lon = (now - was for now, was in zip(house, before))
+        for value in (number, lat * 2 if lat >= 0 else -lat * 2 - 1, lon * 2 if lon >= 0 else -lon * 2 - 1):
+            while value > 127:
+                out.append(value & 127 | 128)
+                value >>= 7
+            out.append(value)
+        before = house
+    return bytes(out)
+
+
+def registered(addresses, by_key):
+    """The houses of an address register, by the street of the map each is on."""
+    streets = collections.defaultdict(dict)
+    known = total = 0
+    with gzip.open(addresses, "rt", encoding="utf-8", newline="") as file:
+        for name, lines in itertools.groupby(csv.reader(file, delimiter=";", quoting=csv.QUOTE_NONE), lambda line: line[0]):
+            alike = by_key.get(key(name), ())
+            for _, number, lat, lon in lines:
+                total += 1
+                y, x = float(lat), float(lon)
+                street = nearest(alike, x, y)
+                if street is not None:
+                    known += 1
+                    streets[street].setdefault(int(number), (round(y * SCALE), round(x * SCALE)))
+    print(f"{known} of {total} registered numbers are on a street of the map")
+    return streets
+
+
+def main(names, municipalities, target, addresses=None):
     cities = Municipalities(municipalities)
     hoods = Neighborhoods()
     streets = collections.defaultdict(list)
@@ -189,6 +247,7 @@ def main(names, municipalities, target):
             lat INTEGER NOT NULL, lon INTEGER NOT NULL, rank INTEGER NOT NULL);
         CREATE TABLE house (street INTEGER NOT NULL, number TEXT NOT NULL,
             lat INTEGER NOT NULL, lon INTEGER NOT NULL, PRIMARY KEY (street, number)) WITHOUT ROWID;
+        CREATE TABLE register (street INTEGER PRIMARY KEY, houses BLOB NOT NULL);
         CREATE VIRTUAL TABLE words USING fts4(content="", name, area);
         """
     )
@@ -221,15 +280,21 @@ def main(names, municipalities, target):
     db.executemany("INSERT INTO words (docid, name, area) VALUES (?, ?, ?)", ((row[0], row[6], row[7]) for row in rows))
     kept = 0
     for street, number, x, y in houses:
-        near = [(math.hypot(sx - x, sy - y), i) for i, sx, sy in by_name.get(folded(street), ())]
-        away, street_id = min(near, default=(1, 0))
-        # A long avenue is found by its middle, which can be this far from its ends.
-        if away < 0.15:
+        street_id = nearest(by_name.get(folded(street), ()), x, y)
+        if street_id is not None:
             cursor = db.execute(
                 "INSERT OR IGNORE INTO house VALUES (?, ?, ?, ?)",
                 (street_id, folded(number).replace(" ", ""), round(y * SCALE), round(x * SCALE)),
             )
             kept += cursor.rowcount
+    if addresses:
+        by_key = collections.defaultdict(list)
+        for name, streets_of_it in by_name.items():
+            by_key[key(name)].extend(streets_of_it)
+        db.executemany(
+            "INSERT INTO register VALUES (?, ?)",
+            ((street, packed((number, *at) for number, at in houses.items())) for street, houses in registered(addresses, by_key).items()),
+        )
     db.execute("INSERT INTO words (words) VALUES ('optimize')")
     db.execute(f"PRAGMA user_version = {FORMAT}")
     db.commit()
@@ -239,4 +304,4 @@ def main(names, municipalities, target):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

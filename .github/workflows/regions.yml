@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           picked="$(jq --compact-output --arg only "$ONLY" '
             ($only | split(" ") | map(select(. != ""))) as $wanted
-            | map({id, source, border}) | if $wanted == [] then . else map(select(.id | IN($wanted[]))) end' tools/offline/regions.json)"
+            | map({id, source, border, addresses}) | if $wanted == [] then . else map(select(.id | IN($wanted[]))) end' tools/offline/regions.json)"
           if [ "$picked" = "[]" ]; then echo "::error::no such region"; exit 1; fi
           echo "regions=$picked" >> "$GITHUB_OUTPUT"
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends osmium-tool pyosmium
@@ -142,6 +142,12 @@ jobs:
         with:
           name: source-${{ matrix.region.border }}
           path: work/source
+      - name: Bring the addresses
+        if: ${{ matrix.region.addresses }}
+        env:
+          REGION: ${{ matrix.region.id }}
+          RELEASE: ${{ matrix.region.addresses }}
+        run: gh release download "$RELEASE" --dir work/source --pattern "$REGION-addresses.csv.gz"
       - name: Build the region
         env:
           REGION: ${{ matrix.region.id }}
@@ -188,7 +194,7 @@ jobs:
           python3 -I tools/offline/list.py tools/offline/regions.json packs old.json regions.json "$RELEASE" files
           # A draft until every file is in it: once published, a release here cannot be changed.
           gh release create "$RELEASE" --draft --title "Regions, $(date --utc +%F)" \
-            --notes "Map data © OpenStreetMap contributors, ODbL. Map schema © OpenMapTiles, CC-BY." files/* regions.json
+            --notes "Map data © OpenStreetMap contributors, ODbL. House numbers of Brazil: IBGE, CNEFE 2022. Map schema © OpenMapTiles, CC-BY." files/* regions.json
           gh release edit "$RELEASE" --draft=false --latest
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

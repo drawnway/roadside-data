@@ -1,0 +1,74 @@
+name: Addresses
+
+# Cuts the address register of Brazil down to street, number and place, once for each census. The
+# regions are built from the release it makes, so IBGE is not asked again each month.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: addresses
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    name: ${{ matrix.state }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 4
+      matrix:
+        state: [11_RO, 12_AC, 13_AM, 14_RR, 15_PA, 16_AP, 17_TO, 21_MA, 22_PI, 23_CE, 24_RN, 25_PB, 26_PE, 27_AL,
+          28_SE, 29_BA, 31_MG, 32_ES, 33_RJ, 35_SP, 41_PR, 42_SC, 43_RS, 50_MS, 51_MT, 52_GO, 53_DF]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cut the register
+        env:
+          STATE: ${{ matrix.state }}
+          FROM: https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/UF
+        run: |
+          set -euo pipefail
+          mkdir cut
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            --user-agent "drawnway-roadside-data (https://github.com/drawnway/roadside-data)" --output state.zip "$FROM/$STATE.zip"
+          id="br-$(tr '[:upper:]' '[:lower:]' <<< "${STATE#*_}")"
+          tools/offline/addresses.sh state.zip "cut/$id-addresses.csv.gz"
+          ls -l state.zip cut
+          # A register cut to nothing would take every number out of a region, and say nothing.
+          test "$(gzip --decompress --stdout "cut/$id-addresses.csv.gz" | wc -l)" -gt 10000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addresses-${{ matrix.state }}
+          path: cut
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: cut
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: addresses-*
+          path: files
+          merge-multiple: true
+      - name: Publish the addresses
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE: addresses-br-2022
+        run: |
+          set -euo pipefail
+          # A draft until every file is in it: once published, a release here cannot be changed.
+          gh release create "$RELEASE" --draft --prerelease --title "Addresses of Brazil, 2022" \
+            --notes "Street, number and place of the addresses of Brazil. Source: IBGE, Cadastro Nacional de Endereços para Fins Estatísticos (CNEFE), 2022 census. It names nobody." files/*
+          gh release edit "$RELEASE" --draft=false
