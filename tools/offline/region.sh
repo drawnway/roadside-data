@@ -5,7 +5,7 @@
 #
 # Needs osmium, jq, Java 25, Python 3.11 and Docker. The extract the region is cut from has to be
 # in <work folder>/source: `gh release download` brings it from the newest sources release of
-# this repository. São Paulo takes about ten minutes, 5 GB of disk and 4 GB of memory.
+# this repository, and the addresses of a region that has a register from the release it names. São Paulo takes about ten minutes, 5 GB of disk and 4 GB of memory.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -22,6 +22,7 @@ source="$root/source/$(jq --raw-output .source <<< "$region").osm.pbf"
 border="$(jq --raw-output --arg folder "$root/source" '.border // empty | "\($folder)/\(.).osm.pbf"' <<< "$region")"
 boundary="$(jq --raw-output .boundary <<< "$region")"
 country="$(jq --raw-output .country <<< "$region")"
+addresses="$(jq --raw-output --arg folder "$root/source" 'select(.addresses) | "\($folder)/\(.id)-addresses.csv.gz"' <<< "$region")"
 
 # What the build runs or reads is pinned to its content. To move to a newer one, change the
 # address and the hash together.
@@ -52,7 +53,7 @@ engine() {
 }
 
 echo "== data"
-for extract in "$source" ${border:+"$border"}; do
+for extract in "$source" ${border:+"$border"} ${addresses:+"$addresses"}; do
   if [[ ! -s "$extract" ]]; then
     echo "$extract is missing" >&2
     exit 1
@@ -123,7 +124,7 @@ osmium export names.osm.pbf -f geojsonseq -x print_record_separator=false --add-
 osmium tags-filter region.osm.pbf r/admin_level=8 -o towns.osm.pbf --overwrite
 osmium tags-filter towns.osm.pbf r/boundary=administrative -o towns8.osm.pbf --overwrite
 osmium export towns8.osm.pbf --geometry-types=polygon -f geojsonseq -x print_record_separator=false -o towns.jsonl --overwrite
-python3 -I "$here/places.py" names.jsonl towns.jsonl places.db
+python3 -I "$here/places.py" names.jsonl towns.jsonl places.db ${addresses:+"$addresses"}
 gzip -9 --no-name --stdout places.db > "$pack/places.db.gz"
 
 echo "== what the map knows"
