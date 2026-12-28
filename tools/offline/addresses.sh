@@ -20,9 +20,9 @@ unzip -p "$from" | cut -d ';' -f 3,11-14,26-28 | awk -F ';' '
     next
   }
   $5 ~ /^[1-9][0-9]*$/ && length($5) < 7 && $8 ~ /^[123]$/ && $4 != "" {
-    printf "%s;%s %s %s;%d;%s;%.5f;%.5f\n", $1, $2, $3, $4, $5, $8, $6, $7
-  }' | sort -t ';' -k 1,1 -k 2,2 -k 3,3n -k 4,4n | awk -F ';' '
-  # The best placed of those with one number.
-  $1 != town || $2 != street || $3 != number { name = $2; gsub(/  +/, " ", name); print name ";" $3 ";" $5 ";" $6 }
+    printf "%s;%s %s %s;%06d;%s;%.5f;%.5f\n", $1, $2, $3, $4, $5, $8, $6, $7
+  }' | sort | awk -F ';' '
+  # Numbers as long as each other are in order as text. The first with one number is the best placed.
+  $1 != town || $2 != street || $3 != number { name = $2; gsub(/  +/, " ", name); print name ";" $3 + 0 ";" $5 ";" $6 }
   { town = $1; street = $2; number = $3 }' | gzip -9 --no-name > "$to.part"
 mv "$to.part" "$to"
