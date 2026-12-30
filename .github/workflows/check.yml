@@ -30,6 +30,8 @@ jobs:
         run: python3 -I tools/check_restrictions.py
       - name: The roads that close
         run: python3 -I tools/test_closed.py
+      - name: The places that flood
+        run: python3 -I tools/test_flood.py
       - name: The regions
         run: |
           python3 -I tools/offline/test_offline.py

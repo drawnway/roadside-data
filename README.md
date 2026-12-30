@@ -34,6 +34,8 @@ Base address: `https://drawnway.github.io/roadside-data/v1/`
 | `7/{x}/{y}.csv` | The points inside one Web Mercator tile at zoom 7 |
 | `closed/tiles.txt` | The tiles that have a road that closes at some hours, one `x/y` a line |
 | `closed/{x}/{y}.json` | Those roads, inside one Web Mercator tile at zoom 7 |
+| `flood/tiles.txt` | The files with places that flood, one `source/x/y` a line |
+| `flood/{source}/{x}/{y}.json` | Those places, from one source, inside one Web Mercator tile at zoom 7 |
 | `state/{region}.osm.pbf` | The points of one region as OpenStreetMap data, which the next run starts from |
 
 A tile that is not in the manifest has no points. Each line of a tile is one point:
@@ -71,6 +73,25 @@ crosses into another tile is in both. A tile that is not in `tiles.txt` has none
 They are asked for once a week, in one request. When the service gives no whole answer the last
 one that was whole is published again. A closure that is not in OpenStreetMap is not here: the
 place to add it is OpenStreetMap, and it arrives the week after.
+
+## Places that flood
+
+Roads and ground that heavy rain puts under water. They say where it floods, never that it is
+flooded now: an app shows them together with a forecast or an official warning.
+
+| Source | Where | What | Licence |
+|---|---|---|---|
+| `osm` | The world | Roads tagged `flood_prone=yes` or with a `hazard` of flooding, but no bridges | ODbL 1.0 |
+| `geosampa` | São Paulo | Ground a rain of once in 5 years covers with 30 cm or more, and places reported flooded on more than one day | CC BY-SA 4.0 |
+
+A file is `{"name", "site", "licence", "date", "lines", "areas"}`: who made the data, where they
+publish it, its licence and its day, then roads and outlines as lists of `[lat, lon]`. A file
+holds one source only, because their licences do not mix. Show `name` wherever you show a place.
+Skip a source you do not want, and expect new ones.
+
+`osm` is asked for once a week, in one request. The others are files in `flood/`, written by hand
+with a tool when the source changes: `tools/flood_sao_paulo.py` says how. To add your city, open an
+issue with a link to the data and its licence. It needs a licence that lets anyone share it.
 
 ## Regions for use with no network
 
@@ -149,6 +170,7 @@ osmium tags-filter region.osm.pbf n/highway=speed_camera,traffic_signals n/traff
   n/railway=level_crossing,tram_level_crossing -R -f opl -o points.opl
 python3 tools/build.py points.opl countries.geojson site 2026-12-22
 python3 tools/closed.py answer-to-closed.overpassql.json site
+python3 tools/flood.py answer-to-flood.overpassql.json 2026-12-22 site flood/*.json
 ```
 
 A region for use with no network, and then the list with it:
@@ -175,4 +197,8 @@ House numbers of Brazil come from the
 [CNEFE](https://www.ibge.gov.br/estatisticas/sociais/populacao/38734-cadastro-nacional-de-enderecos-para-fins-estatisticos.html),
 the national address register of the 2022 census, by IBGE. Only street, number and place are kept, and IBGE
 is to be credited as the source.
+The places that flood in São Paulo, `flood/geosampa.json` and the files made from it, come from
+[GeoSampa](https://geosampa.prefeitura.sp.gov.br), by the Prefeitura de São Paulo, changed as
+`tools/flood_sao_paulo.py` says, and are under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 Country outlines are from Natural Earth, in the public domain. The code in this repository is under the Apache License 2.0.
