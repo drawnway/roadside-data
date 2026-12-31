@@ -136,6 +136,29 @@ jobs:
           fi
           gzip -9 --stdout closed.json > site/v1/state-2/closed.json.gz
 
+      # One more question a week, and the same when it has no answer. The other sources are files
+      # of this repository, each under its own licence.
+      - name: Write the places that flood
+        env:
+          STATE_URL: https://drawnway.github.io/roadside-data/v1/state-2
+          MAP_SERVICE: https://overpass-api.de/api/interpreter
+          AGENT: drawnway-roadside-data (https://github.com/drawnway/roadside-data)
+        run: |
+          set -euo pipefail
+          today="$(date --utc +%F)"
+          for wait in 30 60 180; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --max-time 300 --user-agent "$AGENT" --output flood.json \
+                --data-urlencode data@tools/flood.overpassql "$MAP_SERVICE" && python3 -I tools/flood.py flood.json "$today" site flood/*.json; then
+              jq --arg day "$today" '. + {asked_on: $day}' flood.json | gzip -9 --stdout > site/v1/state-2/flood.json.gz
+              exit 0
+            fi
+          done
+          echo "::warning::the map service gave no whole answer, so the places of an earlier week are published"
+          curl --fail --silent --show-error --location --retry 3 --output site/v1/state-2/flood.json.gz "$STATE_URL/flood.json.gz"
+          gunzip --stdout site/v1/state-2/flood.json.gz > flood.json
+          python3 -I tools/flood.py flood.json "$(jq --raw-output .asked_on flood.json)" site flood/*.json
+
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site

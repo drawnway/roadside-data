@@ -43,4 +43,5 @@ Where the extract lacks a piece of the border, `border` names the one next to it
 ## Licences
 
 Code you contribute is under the Apache License 2.0. The published data stays under the Open
-Database License of OpenStreetMap. Do not add data from a source with other terms.
+Database License of OpenStreetMap. Do not add data from a source with other terms to it.
+The one exception is `flood/`, where each source is a file of its own that carries its licence.
